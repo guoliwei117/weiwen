@@ -1,0 +1,17 @@
+/tmp/
+/RQ1-*
+/ContextAgent中文分享图/
+/微温/形象参考/
+/微温-物理效果对比/试玩/
+/微温-物理效果对比/vendor/*.json
+build/
+*.zip
+*.mp4
+*.obj
+*.lib
+*.exp
+*.log
+.env
+.env.*
+*.user
+.vs/

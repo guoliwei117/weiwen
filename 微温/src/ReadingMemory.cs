@@ -1,0 +1,174 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace WeiWen
+{
+    internal sealed class Reading
+    {
+        public readonly string Page, Captions;
+        public readonly bool Sensitive,StudyContent;
+        // A readable toolbar or thumbnail alone does not indicate a lesson.
+        static readonly Regex Lesson=new Regex(
+            @"公开课|课程|课堂|课件|讲义|教程|教学|讲座|论文|教科书|第[零一二三四五六七八九十百\d]+[章讲节课]|\b(?:lecture|lesson|tutorial|textbook|course|chapter|mooc)\b",
+            RegexOptions.IgnoreCase);
+        static readonly Regex Explanation=new Regex(
+            @"是指|指的是|定义为|意味着|因为|因此|导致|举例|例如|为什么|对照组|[\u4e00-\u9fff]{2}(?:定律|定理|理论|错觉|效应|作用|原理|机制|实验|算法|公式)|\b(?:refers to|defined as|theorem|because|therefore|for example)\b",
+            RegexOptions.IgnoreCase);
+        public static bool IsStudyTitle(string title)=>Lesson.IsMatch(title) ||
+            Regex.IsMatch(title,@"\.(?:pdf|pptx?|epub)\b",RegexOptions.IgnoreCase);
+        static bool Passage(string line,bool subtitle)
+        {
+            // Allow article text and captions even when there is no explicit course title.
+            int han=Regex.Matches(line,@"[\u4e00-\u9fff]").Count;
+            return han>=(subtitle?10:20) || (han>=9 && Regex.IsMatch(line,@"[，。？！；]")) ||
+                Regex.Matches(line,@"\b[A-Za-z]+\b").Count>=(subtitle?5:7);
+        }
+        static readonly Regex Risk=new Regex(@"验证码|验证.{0,4}[0-9oilsb]{4,8}|短信码|verificationcode|one[- ]?time(?:code|password)|动态口令|身份验证器|一次性密码|收款账户|银行卡号|信用卡号|支付密码|私钥|助记词|输入密码|密码登录|[a-z0-9_.-]+@[a-z0-9.-]+\.(com|cn|org|edu|io)|(?:sk|rk|ghp)[-_][A-Za-z0-9_-]{12,}|(?<!\d)\d{11,19}(?!\d)|password\s*[:=]|api[ _-]?key\s*[:=]|access[ _-]?token\s*[:=]", RegexOptions.IgnoreCase);
+        static readonly Regex Interface=new Regex(@"^(?:喜欢|关注|播放|评论|收藏|投币|弹幕|转发|点赞|倍速|高清|下载|放映|展开|全屏|退出全屏|哔哩哔哩|下一页|上一页|关闭|Microsoft Edge|登录|在线|Bilibili|YouTube|分享|视频|更多|设置|帮助|稍后再看|播放列表|搜索|字幕|赞|录制|一键三连|文件|编辑|视图|主页|我的|推荐|简介)$|(?:https?://|www\.|\.com/|按住气泡|右键设置|本机共读|桌面共读|云端共读|按住和我说|按住说话|试一题|收起评论|发个弹幕|发送弹幕|点赞投币|打开客户端|一键三连|进入全屏|可见范围|跳过广告|正在观看)",RegexOptions.IgnoreCase);
+        public Reading(string page,string captions="")
+        {
+            string all=string.Join("\n",(page??"").Split('\n').Select(Prompts.Prepare));
+            // Windows OCR may split one Han character into its individual radicals.
+            string check=Regex.Replace(all+"\n"+(captions??""),@"[ \t\u3000]+","")
+                .Replace("讠正","证").Replace("言正","证").Replace("石马","码")
+                .Replace("宀必","密");
+            Sensitive=Risk.IsMatch(check);
+            Page=Sensitive?"":Clean(all); Captions=Sensitive?"":Clean(captions);
+            var visible=Page+"\n"+Captions;
+            StudyContent=Lesson.IsMatch(visible) || Explanation.IsMatch(visible) ||
+                Captions.Split('\n').Any(line=>Passage(line,true)) || Page.Split('\n').Any(line=>Passage(line,false));
+        }
+        static string Clean(string text)
+        {
+            return string.Join("\n",(text??"").Split('\n').Select(Prompts.Prepare)
+                .Where(l=>l.Length>=3 && !Interface.IsMatch(l) && !Risk.IsMatch(l) &&
+                    Regex.Matches(l,@"[\u4e00-\u9fffA-Za-z]").Count>=3)
+                .Distinct().Take(55));
+        }
+        public bool Useful=>Page.Length>=6 || Captions.Length>=6;
+        public static readonly Reading Empty=new Reading("");
+    }
+
+    // A bounded, per-window memory; the newest snapshot replaces and clears its predecessor.
+    // Continuous video is allowed to change. There is no "both frames must match" gate.
+    internal sealed class ReadingMemory
+    {
+        sealed class Line
+        {
+            public double At;public string Words;public bool Caption;
+        }
+        readonly List<Line> recent=new List<Line>();
+        LessonImages images=new LessonImages();
+        public LessonImages TakeImages(bool include)
+        {
+            var result=images;
+            images=new LessonImages();
+            if(!include)result.Dispose();
+            else if(result.Items.Count==0 && Frame!=null)result.Add(Frame,LastAt,1);
+            return result;
+        }
+        public Snapshot Frame {get;private set;}
+        public Reading Current {get;private set;}=Reading.Empty;
+        public double LastAt {get;private set;}=-100;
+        public double LastChange {get;private set;}=-100;
+        public double LastBoundary {get;private set;}=-100;
+        static readonly Regex Conclusion=new Regex(@"本节小结|总结一下|综上所述|由此可见|这就是|下[一个]+(?:节|章|知识点)|\b(?:in summary|to sum up|in conclusion|next chapter)\b", RegexOptions.IgnoreCase);
+        public bool AtBoundary(double now,double since)=>LastBoundary>=since && now-LastBoundary<=22 &&
+            now-LastChange>=1.2;
+        public int Samples {get;private set;}
+        public int Shifts {get;private set;}
+        public int Asked {get;private set;}
+        public bool EmptyResponse {get;private set;}
+        public bool Hidden {get;private set;}
+        public bool SeenMotion(double now)=>Shifts>=2 && now-LastChange<12;
+        public void FinishTurn()
+        {
+            // Keep a difference signature and the page counters. A new turn needs fresh OCR.
+            images.Dispose();
+            if(Frame!=null)Array.Clear(Frame.Png,0,Frame.Png.Length);
+            LastAt=-100;
+        }
+        public void Clear()
+        {
+            Frame?.Discard();
+            images.Dispose();Frame=null;Current=Reading.Empty;recent.Clear();Samples=Asked=Shifts=0;
+            LastAt=LastChange=LastBoundary=-100;EmptyResponse=false;Hidden=false;
+        }
+        public void Add(Snapshot frame, Reading notes,double now)
+        {
+            if(notes.Sensitive)
+            {
+                frame.Discard();Clear();Hidden=true;
+                return;
+            }
+            Hidden=false;
+            double change=Frame==null?0:Snapshot.Difference(Frame.Pattern,frame.Pattern);
+            bool newWords=notes.Captions.Length>=5 && notes.Captions!=Current.Captions;
+            // A small diagram or lecturer may move on an otherwise static slide.
+            if(Frame!=null && (change>.014 || newWords))
+            {
+                LastChange=now;Shifts++;
+            }
+            if(Frame!=null && (change>.34 || (newWords || notes.Page!=Current.Page) &&
+                (change>.26 || Conclusion.IsMatch(notes.Captions+"\n"+notes.Page))))LastBoundary=now;
+            if(Frame!=null && (change>.044 || newWords || (change>.004 && notes.Page!=Current.Page)))
+            {
+                Asked=0;EmptyResponse=false;
+            }
+            if(Frame==null || newWords || notes.Page!=Current.Page || change>.004 ||
+                (frame.Png.Length>0 && !frame.Png.SequenceEqual(Frame.Png)))
+                images.Add(frame,now,Math.Max(change,newWords?.35:0));
+            Frame?.Discard();Frame=frame;Current=notes;
+            Samples++; LastAt=now;
+            recent.RemoveAll(x=>now-x.At>360);
+            string topic=Prompts.Concept(notes.Page);
+            var subtitles=notes.Captions.Split('\n');
+            var passage=new List<string>();
+            if(!string.IsNullOrEmpty(topic))passage.Add(topic);
+            if(notes.Captions.Length>0)passage.AddRange(subtitles);
+            if(notes.Captions.Length<6)passage.AddRange(notes.Page.Split('\n').Where(s=>s.Length>5).Take(3));
+            foreach(string words in passage)
+            {
+                string line=words.Substring(0,Math.Min(words.Length,122));
+                if(line.Length<3)continue;
+                var last=recent.LastOrDefault(x=>x.Words==line);
+                bool caption=subtitles.Contains(words);
+                if(last!=null){last.At=now;last.Caption|=caption;continue;}
+                recent.Add(new Line{Words=line,At=now,Caption=caption});
+            }
+            if(recent.Count>4096)recent.RemoveRange(0,recent.Count-4096);
+        }
+        public bool Ready(double now,Mode mode,bool textOnly)
+        {
+            return !Hidden && Frame!=null && now-LastAt<7.8 &&
+                ((mode==Mode.Cloud && !textOnly) || Current.Useful || recent.Any(x=>now-x.At<18 && x.Words.Length>=5));
+        }
+        public bool Quiet=>Asked>=2 || EmptyResponse;
+        public void Result(bool found){if(found)Asked++;else EmptyResponse=true;}
+        public string Notes(double now,double since=double.NegativeInfinity)
+        {
+            var keep=recent.Where(x=>now-x.At<=360 && x.At>=since).OrderBy(x=>x.At).Select(x=>x.Words).ToList();
+            var full=string.Join("\n",keep);
+            if(!SeenMotion(now)&&Current.Page.Length>full.Length)full=Current.Page;
+            return Lesson.Excerpt(full,12000);
+        }
+        public Question AskLocal(double now,Kind kind,int turn)
+        {
+            string notes=Notes(now);
+            if(SeenMotion(now))
+            {
+                // In video, a persistent channel name or player title is not evidence for a concept.
+                var spoken=string.Join("\n",recent.Where(x=>x.Caption&&now-x.At<=360).Select(x=>x.Words));
+                if(spoken.Length>5 && Prompts.Concept(spoken)!=null)
+                {
+                    var focused=Prompts.FromText(spoken,kind,turn);
+                    if(focused!=null)return focused;
+                }
+                return Prompts.FromText(notes,kind,turn);
+            }
+            return Prompts.FromText(Current.Page.Length>6?Current.Page:notes,kind,turn);
+        }
+    }
+}
