@@ -1,0 +1,6 @@
+bin/
+obj/
+mac-menu.png
+mac-test.txt
+*.app/
+*.zip
