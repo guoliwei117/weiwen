@@ -6,7 +6,12 @@ $kit = "\Windows Kits\10\UnionMetadata"
 $pf = [Environment]::GetFolderPath('ProgramFilesX86')
 if (!$Compiler) { $compiler = Get-Item -Path "$pf\Microsoft Visual Studio\*\*\MSBuild\Current\Bin\Roslyn\csc.exe","$env:ProgramFiles\Microsoft Visual Studio\*\*\MSBuild\Current\Bin\Roslyn\csc.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
 }
-if (!$compiler) { throw 'Cannot find Roslyn C# compiler.' }
+$driver=@()
+if (!$compiler) {
+    $driver=@(Get-ChildItem "$env:ProgramFiles\dotnet\sdk\*\Roslyn\bincore\csc.dll" | Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName)
+    if (!$driver) { throw 'Cannot find Roslyn C# compiler.' }
+    $compiler='dotnet'
+}
 $meta = Get-ChildItem -LiteralPath ($pf+$kit) -Directory | Where-Object { $_.Name -match '^\d+\.' } | Sort-Object { [Version]$_.Name } -Descending | Select-Object -First 1
 if (!$meta) { throw 'A Windows 10/11 SDK is required to compile OCR support.' }
 $winmd = Join-Path $meta.FullName 'Windows.winmd'
@@ -28,9 +33,10 @@ if (!(Test-Path $ref)) {
     }
     $refs += "/resource:licenses\Jello-Physics.txt,Jello-Physics.License.txt"
 }
+$refs += '/resource:fonts\ZCOOLKuaiLe-Regular.ttf,Kuaile.ttf'
 $opts = @('/nologo','/nostdlib+','/noconfig','/target:exe','/langversion:latest','/platform:x64','/optimize+','/warn:4','/utf8output','/codepage:65001','/deterministic+','/unsafe+','/win32manifest:src\app.manifest',"/r:$winmd","/r:$managed") + $refs
 New-Item -ItemType Directory -Force -Path 'build' | Out-Null
-& $compiler @opts /out:build\Checks.exe /main:WeiWen.Checks @files @testFiles
+& $compiler @driver @opts /out:build\Checks.exe /main:WeiWen.Checks @files @testFiles
 if ($LASTEXITCODE -ne 0) { throw 'Test build failed.' }
 & .\build\Checks.exe --icon
 if ($LASTEXITCODE -ne 0) { throw 'Icon build failed.' }
@@ -40,7 +46,7 @@ if (!$OnlyTools) {
         New-Item -ItemType Directory -Force -Path 'build\next' | Out-Null
         $name = Join-Path 'build\next' $name
     }
-    & $compiler @opts /target:winexe "/out:$name" /win32icon:build\WeiWen.ico /main:WeiWen.Program @files
+    & $compiler @driver @opts /target:winexe "/out:$name" /win32icon:build\WeiWen.ico /main:WeiWen.Program @files
     if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
     Write-Host "Built $name"
 }
@@ -53,6 +59,6 @@ if ($Preview) {
     if ($LASTEXITCODE -ne 0) { throw 'Preview failed.' }
 }
 if ($DesktopCheck) {
-    & $compiler @opts /target:winexe /out:build\WeiWenCheck.exe /win32icon:build\WeiWen.ico /main:WeiWen.DeskCheck @files @testFiles
+    & $compiler @driver @opts /target:winexe /out:build\WeiWenCheck.exe /win32icon:build\WeiWen.ico /main:WeiWen.DeskCheck @files @testFiles
     if ($LASTEXITCODE -ne 0) { throw 'Desktop check build failed.' }
 }

@@ -43,7 +43,7 @@ namespace WeiWen
             findSurface=active;idleSeconds=idle;agent=reader;
             clock=seconds??(()=>watch.Elapsed.TotalSeconds);
             Config=options;
-            State.Joined+=q=>lesson.Asked(q);
+            State.Joined+=q=>{lesson.Asked(q);LogQuestion(q);};
             State.Interval=Config.Interval;
             WindowStartupLocation=WindowStartupLocation.Manual;
             Title="微温";WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
@@ -74,6 +74,7 @@ namespace WeiWen
             src.AddHook(Filter);
             if(!Isolated)Desktop.Passive(this);
             Art=Scene.Art=new StageArt(State,Config,new Point(MiddleX,Ground),new Rect(0,0,Width,Height));
+            if(!Isolated)LoadJournal();
             Home(); Art.Update(Now,true); Scene.InvalidateVisual();
             if(!Isolated)TrayAttach();
             heartbeat.Interval=TimeSpan.FromMilliseconds(40); heartbeat.Start();
@@ -100,6 +101,7 @@ namespace WeiWen
             Width=wide?wa.Width:1000;Height=wide?wa.Height:804;
             Art.Anchor=new Point(x-Left,y-Top);
             Art.Work=new Rect(wa.Left-Left,wa.Top-Top,wa.Width,wa.Height);
+            Art.Viewport=new Rect(0,0,Width,Height);
         }
         void Home()
         {
@@ -121,7 +123,8 @@ namespace WeiWen
             if(shuttingDown)return;
             demoOnShake=false;CancelGesture();PauseReading(finish);
             Art.AllowHint=false; Art.Menu=false;Art.ScreenStatus="";Art.Toast="";
-            if(finish){State.EndStudy(Now);Art.Flash("学习已结束，记忆已清空",3);}
+            Settings?.Panel.RequireShake();
+            if(finish){State.EndStudy(Now);Art.Flash("学习已结束，记录还在",3);}
             else State.Sleep(Now);
             Art.Air.ShowManual=false;Tick();
         }
@@ -140,9 +143,14 @@ namespace WeiWen
             if(State.Live)State.SetPause(true,Now);
             var win=Settings=new SettingsWindow(Config,Anchor,agent.Usage);
             if(Isolated)win.Panel.Persist=p=>{};
-            if(State.Dozing)win.Panel.RequireShake();
+            win.Panel.SetQuestionMode(State);
+
             win.Panel.ExitRequested+=Close;
-            win.Panel.DemoRequested+=()=>{win.Close();ApplyAction(ActionId.Sample);};
+            win.Panel.DemoRequested+=()=>{win.Close();ApplyAction(State.Live&&State.Mode==Mode.Demo?ActionId.Follow:ActionId.Sample);};
+            win.Panel.AskRequested+=()=>{
+                win.Close();
+                if(State.Live){ApplyAction(ActionId.Ask);Tick();}
+            };
             win.Panel.Applied+=(p,start)=>
             {
                 demoOnShake=false;
@@ -182,16 +190,18 @@ namespace WeiWen
             origin=previous=Desktop.Mouse(); originalAnchor=Anchor;distance=0;
             pressTime=Now; rubbing=Rub.Move;
             if(!Mouse.Capture(Scene,CaptureMode.Element)) {pressed=ActionId.None;return;}
-            if(hit==ActionId.Move || BubbleArt.IsLimb(hit))
+            if(Art.Menu && Art.Cluster.Grab(hit,local)){Scene.Cursor=Cursors.SizeAll;}
+            else if(hit==ActionId.Move || BubbleArt.IsLimb(hit))
             {
-                if(e.ClickCount>=2 && hit==ActionId.Move)
+                if(e.ClickCount>=2 && hit==ActionId.Move && !(Art.Menu&&Art.Cluster.Closing))
                 {
                     CancelGesture();
-                    Art.Menu=false;Art.Pat(Now);Tick();e.Handled=true;return;
+                    if(Art.Menu)Art.Cluster.Reverse(Now);
+                    Art.Pat(Now);Tick();e.Handled=true;return;
                 }
                 grip=Art.Model(local);shake.Begin(origin,Now);Art.Effort=0;
-                // Keep the nose bubble intact until the first click becomes a drag.
-                if(!State.Dozing || hit!=ActionId.Move)BeginContact();
+                // Pin the face only after the pointer crosses the drag threshold.
+                if(hit!=ActionId.Move)BeginContact();
             }
             else if(hit==ActionId.Talk)BeginVoice();
             Tick();e.Handled=true;
@@ -211,6 +221,7 @@ namespace WeiWen
         {
             if(Art==null)return;
             if(pressed==ActionId.None)UpdatePointer(e.GetPosition(Scene));
+            else if(Art.Cluster.Holding)Art.Cluster.Pull(Desktop.Mouse()-origin);
             else if(Art.Dragging || pressed==ActionId.Move)Track(Desktop.Mouse());
         }
         void BeginContact()
@@ -245,7 +256,7 @@ namespace WeiWen
             if(pressed==ActionId.None)return;
             var hit=pressed;
             if(Art.Dragging || hit==ActionId.Move)Track(Desktop.Mouse());
-            bool click=hit==Art.At(e.GetPosition(Scene));
+            bool click=Art.Cluster.Holding?Art.Cluster.Release(Desktop.Mouse()-origin):hit==Art.At(e.GetPosition(Scene));
             pressed=ActionId.None; Art.Dragging=false;Art.Pet.Rig.Release();
             if(Scene.IsMouseCaptured)Scene.ReleaseMouseCapture();
             if(hit==ActionId.Talk)EndVoice(false);
@@ -253,7 +264,7 @@ namespace WeiWen
             {
                 if(State.Dozing && rubbing==Rub.Wake)
                 {
-                    if(demoOnShake){demoOnShake=false;Art.AwakenedAt=Now;StartStudy(Mode.Demo);}
+                    if(demoOnShake){demoOnShake=false;State.EndStudy(Now);Art.AwakenedAt=Now;StartStudy(Mode.Demo);}
                     else WakeNow();
                 }
                 else if(State.Dozing && rubbing==Rub.Stir) State.Stir(Now);
@@ -270,21 +281,28 @@ namespace WeiWen
 
         internal void ApplyAction(ActionId hit)
         {
+            if(MenuAction(hit))return;
             switch(hit)
             {
                 case ActionId.Open: ToggleMenu();break;
-                case ActionId.Settings: OpenSettings();break;
+                case ActionId.Settings: Art.Menu=false;OpenSettings();break;
                 case ActionId.Stop: SleepNow();break;
                 case ActionId.EndStudy: EndStudy();break;
-                case ActionId.Follow:if(State.Live)WakeNow();break;
+                case ActionId.Follow:
+                    if(State.Live){SleepNow();State.EndStudy(Now);WakeNow();}
+                    break;
                 case ActionId.Sample:
                     if(State.Dozing){demoOnShake=true;Art.Flash("用力摇醒试一题",4);}
-                    else {Art.AwakenedAt=Now;StartStudy(Mode.Demo);}
+                    else {
+                        SleepNow();State.EndStudy(Now);
+                        Art.AwakenedAt=Now;StartStudy(Mode.Demo);
+                        Art.Flash("内置示例 · 不读屏",3);
+                    }
                     break;
                 case ActionId.CancelResponse:if(dialogueRequest!=null)StopDialogue();break;
                 case ActionId.Skip:State.Finish(Now,false);break;
                 case ActionId.Silent:State.Finish(Now,true);break;
-                case ActionId.Close:Art.Menu=false;break;
+                case ActionId.Close:if(Art.Menu&&!Art.Cluster.Closing)Art.Cluster.Reverse(Now);break;
                 case ActionId.Ask:
                     State.QuietUntil=0;
                     Art.Menu=false;nextCheck=0;
@@ -298,14 +316,19 @@ namespace WeiWen
         void ToggleMenu()
         {
             if(State.Phase==Phase.Responding || State.Phase==Phase.Dissolving || State.Phase==Phase.Listening || State.Merging)return;
-            Art.Menu=!Art.Menu;
-            if(Art.Menu && State.Sharing){CancelThinking();StopScan();}
+            if(Art.Menu)Art.Cluster.Reverse(Now);
+            else
+            {
+                Art.Menu=true;
+                RefreshJournal();
+                if(State.Sharing){CancelThinking();StopScan();}
+            }
             nextCheck=0;
         }
         void CancelGesture()
         {
             pressed=ActionId.None;
-            if(Art!=null){Art.Dragging=false; Art.Pet.Rig.Release();}
+            if(Art!=null){Art.Cluster.Release(new Vector());Art.Dragging=false; Art.Pet.Rig.Release();}
             if(Scene.IsMouseCaptured)Scene.ReleaseMouseCapture();
             EndVoice(true);
         }
@@ -339,7 +362,7 @@ namespace WeiWen
             if(AutoSleepDue(now)){SleepNow();return;}
             Point? pointer=null;
             if(Art.Dragging||(!Isolated&&State.Live&&IsVisible))pointer=Desktop.Mouse();
-            if(Art.Dragging)Track(pointer.Value);
+            if(Art.Dragging||pressed==ActionId.Move)Track(pointer??Desktop.Mouse());
             if(State.Phase==Phase.Listening)
             {
                 if(now-lastVoice>120){CancelGesture(); Art.Air.ShowManual=true;}
@@ -363,6 +386,8 @@ namespace WeiWen
                 lastReplyPointer=pt;
                 UpdatePointer(pt);
             }
+            if(Art.Menu&&pointer.HasValue&&pressed==ActionId.None&&Settings==null)
+                UpdatePointer(new Point(pointer.Value.X-Left,pointer.Value.Y-Top));
             Art.Air.Breath(State,now);
             RefreshGuard();
             if(State.Advance(now))GetQuestion();
@@ -372,7 +397,7 @@ namespace WeiWen
             Art.Update(now,false,local);
             RefreshOverlayMasks();
             Scene.InvalidateVisual();
-            var gap=(Art.Dragging||Art.Pet.Rig.Moving||Art.Eyes.InMotion||State.Merging)?16:
+            var gap=(Art.Menu||Art.Dragging||Art.Pet.Rig.Moving||Art.Eyes.InMotion||State.Merging)?16:
                 (State.Phase==Phase.Dissolving||State.Phase==Phase.Listening||now-Art.AwakenedAt<1.1||
                  State.Phase==Phase.Stirring||State.Phase==Phase.Sleeping&&Art.LastPose.SleepBubble<.995||
                  Art.Air.Animating || State.Phase==Phase.Asking && now-Art.Born<2)?23:

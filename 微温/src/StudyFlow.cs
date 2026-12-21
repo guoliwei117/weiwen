@@ -47,18 +47,22 @@ namespace WeiWen
             ResetSegment();
         }
 
-        internal void StartStudy(Mode mode)
+        internal void StartStudy(Mode mode,Entry restore=null,bool manual=false)
         {
             if(State.Live)SleepNow();
             scope=ReadingScope(mode);
+            BeginEntry(mode,restore,manual);
             Art.Toast="";Art.ScreenStatus="";Art.Menu=false;Art.Air.ShowManual=false;
             Mist.Prewarm();
             wokeAt=lastMotionAt=lastStudyAt=Now;
-            State.Begin(mode,wokeAt);Tick();
+            State.Begin(mode,wokeAt);
+            if(restore!=null)RestoreEntry(restore);
+            Tick();
         }
         bool AutoSleepDue(double now)
         {
             if(!State.Live)return false;
+            if(Art.Menu && idleSeconds()<AutoSleepSeconds){lastStudyAt=now;return false;}
             if(State.Phase==Phase.Listening || State.Phase==Phase.Responding)
             {
                 lastMotionAt=lastStudyAt=now;
@@ -112,7 +116,9 @@ namespace WeiWen
             }
             if(!current.Same(selection) || current.Bounds!=selection.Bounds)
             {
+                bool firstRequest=forceAsk && selection==null;
                 ClearWindow();selection=current;nextScan=now+.65;
+                if(firstRequest){forceAsk=true;manualElapsed=confirmed;}
             }
             if(State.Phase==Phase.Thinking)return;
             if(scan==null && now>=nextScan && (State.Remaining>.4 || State.Paused))Observe(selection);
@@ -126,7 +132,7 @@ namespace WeiWen
             if(!cloud && !wait && !forceAsk)confirmedHere=true;
             State.SetPause(wait || request!=null && State.Remaining<.6,now);
             Art.ScreenStatus=memory.Hidden?"隐私内容 · 暂停":
-                memory.Samples<1?"正在跟看":stalled?"等新内容":!useful?"等画面或字幕":
+                forceAsk&&!useful?"等画面或字幕再提问":memory.Samples<1?"正在跟看":stalled?"等新内容":!useful?"等画面或字幕":
                 !study || now<retryAfter?"等待学习内容":cloud && !confirmedHere?"正在辨认课程":
                 State.Full?"五个问题，先聊一个吧":
                 "共学 "+Lesson.Stamp(State.Elapsed)+(State.Adaptive?"":" / "+Lesson.Stamp(State.Elapsed+State.Remaining));
@@ -240,7 +246,7 @@ namespace WeiWen
         {
             double t=Now;
             if(!State.Present(q,generation,t,topic))return;
-            Art.Born=t;Art.Menu=false;Art.Toast="";Art.ScreenStatus="";
+            LogQuestion(q);Art.Born=t;Art.Menu=false;Art.Toast="";Art.ScreenStatus="";
         }
         internal void GetQuestion()
         {

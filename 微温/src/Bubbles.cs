@@ -6,6 +6,7 @@ namespace WeiWen
 {
     internal sealed class Bubble
     {
+        public Entry Owner;
         public readonly int Id,Slot;
         public Question Question;
         public bool FollowUp;

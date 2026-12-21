@@ -14,8 +14,11 @@ namespace WeiWen
         public readonly BubbleArt Air=new BubbleArt();
         public Thermal Pet;
         public Point Anchor;
-        public Rect Work;
-        public bool Menu, AllowHint=true, Dragging, BodyHover;
+        public Rect Work,Viewport;
+        public bool AllowHint=true, Dragging, BodyHover;
+        public readonly SoftMenu Cluster=new SoftMenu();
+        bool menu;
+        public bool Menu {get=>menu;set{if(value&&!menu)Cluster.Open(Time);menu=value;}}
         public double Time, Effort, AwakenedAt=-10, Born, LastTime, ShowUntil;
         public string Toast="", ScreenStatus="";
         public ActionId Over;
@@ -56,12 +59,13 @@ namespace WeiWen
         public Point Model(Point screen)=>new Point((screen.X-Origin.X)/Scale,(screen.Y-Origin.Y)/Scale);
         public StageArt(Session state,Preferences config,Point anchor,Rect work)
         {
-            State=state;Config=config;Anchor=anchor;Work=work;
+            State=state;Config=config;Anchor=anchor;Work=Viewport=work;
             Resize(); Air.Dpi=Desktop.Dpi;
         }
         public void Resize(){Pet=new Thermal((int)Math.Min(425,Math.Max(176,Math.Ceiling(160*Scale*Desktop.Dpi))));}
         public ActionId At(Point p)
         {
+            if(Menu){var item=Cluster.Hit(p);if(item!=ActionId.None)return item;}
             var a=Air.Hit(p);
             if(a!=ActionId.None) return a;
             if(!Menu && Air.Pick(State,p)!=null)return ActionId.Talk;
@@ -82,6 +86,7 @@ namespace WeiWen
         {
             double dt=Math.Min(.13,Math.Max(.0001,now-LastTime));
             Time=LastTime=now;
+            if(Menu&&Cluster.Returned(now))Menu=false;
             double age=Math.Max(0,now-State.Since);
             bool asleep=State.Phase==Phase.Sleeping;
             bool stirring=State.Phase==Phase.Stirring;
@@ -151,8 +156,8 @@ namespace WeiWen
                 top=Anchor.Y-Scale*88-height/2.0;
                 left=Anchor.X+away*(width/2.0+Scale*52+18)-width/2.0;
             }
-            top=Math.Max(Work.Top+15,Math.Min(top,Work.Bottom-height-15));
-            left=Math.Max(Work.Left+14,Math.Min(left,Work.Right-width-14));
+            top=Math.Max(Math.Max(Work.Top,Viewport.Top)+15,Math.Min(top,Math.Min(Work.Bottom,Viewport.Bottom)-height-15));
+            left=Math.Max(Math.Max(Work.Left,Viewport.Left)+14,Math.Min(left,Math.Min(Work.Right,Viewport.Right)-width-14));
             return new Rect(Math.Round(left),Math.Round(top),width,height);
         }
         public void Paint(DrawingContext d)
@@ -169,8 +174,8 @@ namespace WeiWen
             Panel=Rect.Empty;
             if(Menu)
             {
-                Panel=Place(342,163);
-                Air.Options(d,Panel,State.Bubbles.Count,State.Mode==Mode.Demo);
+                Panel=Cluster.Home?Cluster.Around(Anchor,Work,Scale):Place(366,336);
+                Cluster.Paint(d,Panel,tip,State,Time,Over);
             }
             else if(State.Question!=null && Air.View(State.Active)!=null)
             {
@@ -203,7 +208,7 @@ namespace WeiWen
                 else if(BodyHover||AllowHint&&Time<9)message=BubbleArt.IsLimb(Over)?"拉拉手脚，松开回弹":"用力摇醒共读  ·  右键设置";
                 if(message!=null) Air.Pill(d,x,y,message,ActionId.Settings,C("897BCE"));
             }
-            else if(!Dragging)
+            else if(!Dragging && !Menu)
             {
                 string msg=State.Mode==Mode.Demo?"演示中":State.Mode==Mode.Cloud?"云端共读":"本机共读";
                 if(State.Sharing && Config.WholeDesktop) msg="全桌面 · "+msg;

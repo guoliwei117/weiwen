@@ -30,12 +30,12 @@ namespace WeiWen
         bool whole;
         readonly Button[] sizes={Btn("小"),Btn("适中"),Btn("大")};
         readonly Button[] delays={Btn("看时机"),Btn("3 分钟"),Btn("5 分钟")};
-        readonly Button save=Btn("保存",true), start=Btn("保存并共读"),demo=Btn("试一题");
+        readonly Button save=Btn("保存",true), start=Btn("保存并共读"),demo=Btn("试一题"),ask=Btn("现在提问");
         Mode source;
         int sizeIndex,delayIndex;
         CancellationTokenSource checking;
         public event Action<Preferences,bool> Applied;
-        public event Action Cancelled,ExitRequested,DemoRequested;
+        public event Action Cancelled,ExitRequested,DemoRequested,AskRequested;
         public event Action DragTitle;
         public Action<Preferences> Persist=p=>p.Save();
         public Func<Preferences,CancellationToken,System.Threading.Tasks.Task> TestConnection=(p,ct)=>new OpenAiReader().ProbeAsync(p,ct);
@@ -47,10 +47,25 @@ namespace WeiWen
         internal PasswordBox KeyBox=>secret;
         internal Button ApiButton=>cloud;
         internal Button SaveButton=>save;
+        internal Button AskButton=>ask;
+        internal Button DemoButton=>demo;
+        internal void SetQuestionMode(Session state)
+        {
+            ask.IsEnabled=state.Live&&!state.Full&&!state.Merging;
+            if(state.Full)ask.ToolTip="已有五个问题，先回答或跳过一个。";
+            if(state.Mode==Mode.Demo&&state.Live)
+            {
+                demo.Content="开始共读";
+                demo.ToolTip="退出演示，用当前已保存的设置共读。";
+                if(ask.IsEnabled)ask.ToolTip="提前看下一道内置示例。";
+            }
+            if(state.Dozing)RequireShake();
+        }
         internal void RequireShake()
         {
             start.Visibility=Visibility.Collapsed;
-            demo.ToolTip="选择后需要用力摇醒微温，才会开始演示。";
+            ask.IsEnabled=false;ask.ToolTip="摇醒微温进入共读后，就能根据当前内容出题。";
+            demo.Content="试一题";demo.ToolTip="选择后需要用力摇醒微温，才会开始演示。";
         }
         internal Button TestButton=>test;
         internal string Notice=>status.Text;
@@ -62,8 +77,8 @@ namespace WeiWen
         }
         static void SetActive(Button b,bool pressed)
         {
-            b.Background=B(pressed?"403854":"F2EFF5");
-            b.Foreground=B(pressed?"FFFFFF":"514B65");
+            b.Background=pressed?(Brush)new ImageBrush(Mist.Field(2,true)):B("F2EFF5");
+            b.Foreground=B(pressed?"372953":"625672");
             b.FontWeight=pressed?FontWeights.SemiBold:FontWeights.Normal;
         }
         static Button Btn(string title,bool active=false)
@@ -99,10 +114,10 @@ namespace WeiWen
             box.FontSize=13.2;box.FontFamily=Latin;box.Foreground=B(Text);
             box.Background=Brushes.Transparent;box.BorderThickness=new Thickness(0);
             box.VerticalContentAlignment=VerticalAlignment.Center;box.Padding=new Thickness(0);
-            var bg=new Border{CornerRadius=new CornerRadius(11),BorderThickness=new Thickness(1),BorderBrush=B("E5DEEB"),Background=B("FFFEFE"),
+            var bg=new Border{CornerRadius=new CornerRadius(11),BorderThickness=new Thickness(0),Background=B("F4F1F7"),
                 Height=35,Padding=new Thickness(11,0,11,0),Child=box};
-            box.GotKeyboardFocus+=(s,e)=>bg.BorderBrush=B("8571B2");
-            box.LostKeyboardFocus+=(s,e)=>bg.BorderBrush=B("E5DEEB");
+            box.GotKeyboardFocus+=(s,e)=>bg.Background=B("EDE5FD");
+            box.LostKeyboardFocus+=(s,e)=>bg.Background=B("F4F1F7");
             return bg;
         }
         static DockPanel Pair(UIElement left,FrameworkElement right,double width)
@@ -125,7 +140,7 @@ namespace WeiWen
         {
             Width=456; Background=B("FFFDFC");
             TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
-            var bar=new Grid{Height=98,Background=new LinearGradientBrush(C("E9E5F9"),C("FFDDCE"),14)};
+            var bar=new Grid{Height=98,Background=new ImageBrush(Mist.Field(2,true))};
             bar.MouseLeftButtonDown+=(s,e)=>{if(e.LeftButton==MouseButtonState.Pressed)DragTitle?.Invoke();};
             var art=new Portrait{HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(13,3,0,4),IsHitTestVisible=false};
             bar.Children.Add(art);
@@ -139,7 +154,10 @@ namespace WeiWen
             Children.Add(bar);
             demo.Height=27;demo.FontSize=12.5;demo.ToolTip="不读屏，用内置问题体验多气泡和融合。";
             demo.Click+=(s,e)=>DemoRequested?.Invoke();
-            Add(Pair(Txt("摇醒后自动共读",14.5,Text,true),demo,81),12);
+            ask.Height=27;ask.FontSize=12.5;ask.ToolTip="按当前共读内容提前出题，需要可读画面或字幕。";
+            ToolTipService.SetShowOnDisabled(ask,true);
+            ask.Click+=(s,e)=>AskRequested?.Invoke();
+            Add(Pair(Txt("摇醒后自动共读",14.5,Text,true),Row(ask,demo),192),12);
             whole=p.WholeDesktop;
             desktop.ToolTip="包括所有显示器上的可见窗口。云端模式可能把同时可见的其他内容一并发送。";
             foreground.ToolTip="自动跟随当前活动窗口，不需要框选。";
@@ -179,7 +197,7 @@ namespace WeiWen
             Add(status,4);
             usage.Text=(meter??new UsageCounter()).ToString();usage.ToolTip="仅统计本次打开微温后，学习判断和提问返回的 usage，不含连接测试。";
             Add(usage,5);
-            Add(new Border{Height=1,Background=B("EDE8EF")},12);
+            Add(new Border{Height=1},12);
             var choices=new StackPanel();
             timing.TextAlignment=TextAlignment.Right;
             timing.ToolTip="看时机模式先跟读至少 1 分钟，遇到知识点收尾再问，3 分钟后也能继续等。云端会分段判断，产生 API 用量。";
@@ -329,7 +347,7 @@ namespace WeiWen
             Top=Math.Max(wa.Top,Math.Min(wa.Bottom-Height,anchor.Y-Height*.82));
             var scroll=new ScrollViewer{Content=Panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
             var box=new Border{Child=scroll,Margin=new Thickness(15),CornerRadius=new CornerRadius(22),
-                BorderThickness=new Thickness(1),BorderBrush=B("E9DFE6"),Background=B(Paper),
+                BorderThickness=new Thickness(0),Background=B(Paper),
                 Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=23,Opacity=.225,ShadowDepth=3,Color=C("4D355E")}};
             scroll.SizeChanged+=(s,e)=>scroll.Clip=new RectangleGeometry(new Rect(0,0,scroll.ActualWidth,scroll.ActualHeight),21,21);
             Content=box;

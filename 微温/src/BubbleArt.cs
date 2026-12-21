@@ -9,7 +9,7 @@ using static WeiWen.Ink;
 
 namespace WeiWen
 {
-    internal enum ActionId { None, Move, ArmL, ArmR, LegL, LegR, Sample, Talk, Skip, Silent, Stop, Settings, Ask, Follow, Close, Open, EndStudy, CancelResponse }
+    internal enum ActionId { None, Move, ArmL, ArmR, LegL, LegR, Sample, Talk, Skip, Silent, Stop, Settings, Ask, Follow, Close, Open, EndStudy, CancelResponse, Fresh, History, Home, BackPage, ForwardPage, Record0, Record1, Record2, Continue, Erase, ConfirmErase, Consent, CancelErase, ReturnList }
     internal struct Target
     {
         public Rect Box;
@@ -44,29 +44,6 @@ namespace WeiWen
             b.GradientStops.Add(new GradientStop(Fade(Mix(accent,Colors.White,.6),opacity*.11),1));
             d.DrawEllipse(b,null,new Point(x,y),r,r);
         }
-        void SmallButton(DrawingContext d,Rect box,string label,ActionId action,bool primary=false)
-        {
-            Buttons.Add(new Target(box,action));
-            Color baseC=primary?C("403857"):C("FFFFFF");
-            if(Hover==action) baseC=Mix(baseC,primary?C("887AAB"):C("CCBEDD"),.32);
-            d.DrawRoundedRectangle(B(baseC,primary?1:.91),primary?null:Stroke(C("806698"),1,.16),box,box.Height*.5,box.Height*.5);
-            Center(d,label,box.X+box.Width*.5,box.Y+box.Height*.5-.5,13.5,primary?Colors.White:Text,true,Dpi);
-        }
-        public void Options(DrawingContext d,Rect b,int count,bool demo)
-        {
-            double x=b.X+b.Width*.5;
-            d.DrawImage(Mist.Field(2,true),new Rect(b.X-28,b.Y-19,b.Width+56,b.Height+38));
-            bool full=count>=Session.Capacity;
-            Center(d,full?"已经有五个问题啦，先聊一个吧。":count>0?"还有 "+count+" 个问题，想再聊一个吗？":"你想怎么学？",x,b.Top+47,16,Text,true,Dpi);
-            SmallButton(d,new Rect(x-123,b.Top+74,88,36),full?"回到问题":"现在提问",full?ActionId.Close:ActionId.Ask,true);
-            SmallButton(d,new Rect(x-29,b.Top+74,82,36),demo?"开始共读":"试一题",demo?ActionId.Follow:ActionId.Sample);
-            SmallButton(d,new Rect(x+58,b.Top+74,65,36),"休眠",ActionId.Stop);
-            Center(d,"设置",x-46,b.Top+130,12,Hint,false,Dpi);
-            Center(d,"结束学习",x+38,b.Top+130,12,Text,false,Dpi);
-            Buttons.Add(new Target(new Rect(x+1,b.Top+116,74,27),ActionId.EndStudy));
-            Buttons.Add(new Target(new Rect(x-75,b.Top+116,58,27),ActionId.Settings));
-        }
-
         public static string[] Lines(string question,int count)
         {
             const string after="，。？！、：；」”》）…";

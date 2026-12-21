@@ -243,6 +243,7 @@ namespace WeiWen
                 if(!CanAnswer(Active))return;
                 RememberPhase();
             }
+            if(Active.Owner!=null)Active.Owner.Pending=Active.Owner.Pending.Where(p=>p.Text!=Active.Question.Text).ToArray();
             Acknowledged=replied;
             if(Fusion!=null && Fusion.Includes(Active))Fusion=null;
             Change(Phase.Dissolving,t);

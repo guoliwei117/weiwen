@@ -66,6 +66,11 @@ namespace WeiWen
     {
         readonly List<string> sections=new List<string>(),questions=new List<string>();
         public int Count=>sections.Count;
+        public string Title=>topics.FirstOrDefault();
+        public string[] Notes()=>sections.ToArray();
+        public string[] Topics()=>topics.ToArray();
+        public string[] AskedTexts()=>questions.ToArray();
+        public void Load(Entry e){Clear();sections.AddRange(e.Notes);topics.AddRange(e.Topics);questions.AddRange(e.Asked);}
         public bool Asked(string question)=>questions.Contains(question);
         public void Asked(Question question)=>questions.Add(question.Text);
         public void Clear(){sections.Clear();questions.Clear();topics.Clear();}

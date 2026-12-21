@@ -11,6 +11,7 @@ namespace WeiWen
     internal sealed class ResponseLine
     {
         public readonly string Kind,Text,Previous;
+        internal string Transcript;
         public ResponseLine(string kind,string text,string previous="")
         {Kind=kind;Text=text;Previous=previous;}
         public bool Asking=>Kind=="ask" || Kind=="contrast";
@@ -91,7 +92,9 @@ namespace WeiWen
             ct.ThrowIfCancellationRequested();
             var usage=Field(parser.DeserializeObject(result),"usage");
             if(usage!=null)Usage.Record(Convert.ToInt32(Field(usage,"input_tokens")),Convert.ToInt32(Field(usage,"output_tokens")));
-            return DecodeLine(result,bubble.FollowUp,bubble.Question.Text+" "+Lesson.Excerpt(transcript,240));
+            var answer=DecodeLine(result,bubble.FollowUp,bubble.Question.Text+" "+Lesson.Excerpt(transcript,240));
+            answer.Transcript=transcript;
+            return answer;
         }
     }
 
@@ -157,6 +160,7 @@ namespace WeiWen
                 dialogueRequest=null;
                 if(c.IsCancellationRequested)line=ResponseLine.Retry("等得有点久，可以再讲一次或手动结束。");
                 if(line.Kind=="got")learned=line.Text;
+                LogReply(question,line);
                 State.Respond(line,Now);
                 Art.Air.ShowManual=line.Kind=="retry";
                 if(line.Asking)lesson.Asked(question.Question);

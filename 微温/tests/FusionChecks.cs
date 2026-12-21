@@ -194,8 +194,9 @@ namespace WeiWen
                 "The retained question can be picked again after waking");
             host.ApplyAction(ActionId.Open);
             Render.Paint(1000,804,1,host.Art.Paint);
-            var end=host.Art.Air.Buttons.Single(x=>x.Id==ActionId.EndStudy);
-            host.ApplyAction(host.Art.At(end.Box.TopLeft+new Vector(15,12)));
+            now+=1.5;host.Tick();Render.Paint(1000,804,1,host.Art.Paint);
+            var end=host.Art.Panel.TopLeft+new Vector(1,168);
+            host.ApplyAction(host.Art.At(end));
             Check(host.State.Dozing && host.State.Bubbles.Count==0 && !host.Art.Menu,
                 "End study menu button clears pending bubbles and stops reading");
             host.Close();

@@ -9,6 +9,7 @@ namespace WeiWen
         sealed class SavedLesson
         {
             public Lesson Notes;
+            public Entry Record;
             public string Scope;
             public double Completed,Confirmed;
             public int Turn;
@@ -22,8 +23,9 @@ namespace WeiWen
 
         void PauseReading(bool finish)
         {
-            StopDialogue();learned="";
+            StopDialogue();
             ClearWindow();
+            SaveEntry(finish);learned="";
             if(finish)
             {
                 foreach(var item in saved)item.Notes.Clear();
@@ -32,10 +34,10 @@ namespace WeiWen
             else if(State.Sharing && lesson.Count>0)
             {
                 lesson.Compact();
-                saved.Add(new SavedLesson{Notes=lesson,Scope=scope,Completed=completed,
+                saved.Add(new SavedLesson{Notes=lesson,Record=entry,Scope=scope,Completed=completed,
                     Confirmed=confirmed,Turn=State.Turn,Next=State.NextKind});
             }
-            lesson=new Lesson();
+            entry=null;lesson=new Lesson();
             confirmed=completed=nextCheck=0;
             ResetSegment();
         }
@@ -43,7 +45,7 @@ namespace WeiWen
         // Until a fresh match, only the empty, new lesson can enter an outgoing request.
         double TryResume(string text,string concept=null)
         {
-            if(lesson.Count!=0 || saved.Count==0 || string.IsNullOrWhiteSpace(text))return 0;
+            if(manualSession || lesson.Count!=0 || saved.Count==0 || string.IsNullOrWhiteSpace(text))return 0;
             text=Lesson.Excerpt(text,1200);
             if(text==lastEvidence)return 0;
             lastEvidence=text;
@@ -53,7 +55,7 @@ namespace WeiWen
                 .Where(x=>x.Score>0).OrderByDescending(x=>x.Score).Take(2).ToArray();
             if(matches.Length==0 || matches.Length>1 && matches[0].Score-matches[1].Score<3)return 0;
             var match=matches[0].Item;
-            saved.Remove(match);
+            saved.Remove(match);entry=match.Record;
             lastEvidence=null;lesson=match.Notes;completed=match.Completed;confirmed=match.Confirmed;
             State.RestoreTurn(match.Turn,match.Next);
             if(State.Phase==Phase.Reading)

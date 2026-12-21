@@ -10,7 +10,7 @@ using Tray=System.Windows.Forms;
 [assembly: AssemblyTitle("微温")]
 [assembly: AssemblyProduct("微温 · 学习搭子")]
 [assembly: AssemblyDescription("会发热、冒泡、问问题的桌面小同学")]
-[assembly: AssemblyVersion("2.7.0.0")]
+[assembly: AssemblyVersion("2.8.3.0")]
 // build.ps1 calls csc directly. Without this attribute the CLR selects legacy TLS defaults.
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
