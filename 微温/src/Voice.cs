@@ -49,6 +49,25 @@ namespace WeiWen
         readonly IntPtr[] headers=new IntPtr[Count], samples=new IntPtr[Count];
         int prepared, rate, size, index;
         IntPtr device=IntPtr.Zero;
+        readonly System.IO.MemoryStream pcm;
+        public Voice(bool record=false){if(record)pcm=new System.IO.MemoryStream();}
+        public byte[] TakeAudio(bool send)
+        {
+            if(pcm==null)return null;
+            try {return send && pcm.Length>0?Wave(pcm.GetBuffer(),(int)pcm.Length,rate):null;}
+            finally {Array.Clear(pcm.GetBuffer(),0,(int)pcm.Length);pcm.Dispose();}
+        }
+        internal static byte[] Wave(byte[] data,int count,int hz)
+        {
+            var bytes=new byte[44+count];
+            using(var w=new System.IO.BinaryWriter(new System.IO.MemoryStream(bytes)))
+            {
+                w.Write(0x46464952);w.Write(count+36);w.Write(0x45564157);w.Write(0x20746d66);
+                w.Write(16);w.Write((short)1);w.Write((short)1);w.Write(hz);w.Write(hz*2);
+                w.Write((short)2);w.Write((short)16);w.Write(0x61746164);w.Write(count);w.Write(data,0,count);
+            }
+            return bytes;
+        }
         public readonly LevelMeter Meter=new LevelMeter();
         public bool Opened=>device!=IntPtr.Zero;
         public bool Start()
@@ -85,6 +104,12 @@ namespace WeiWen
         {
             int total=Math.Min(bytes,size)/2;
             if(total==0) return;
+            if(pcm!=null)
+            {
+                int pos=(int)pcm.Length;
+                pcm.SetLength(pos+total*2);
+                Marshal.Copy(samples[i],pcm.GetBuffer(),pos,total*2);
+            }
             short* input=(short*)samples[i].ToPointer();
             double energy=0, sum=0;
             for(int j=0;j<total;j++)
@@ -111,12 +136,16 @@ namespace WeiWen
         {
             if(!Opened) return;
             waveInReset(device);
+            for(int j=0;j<prepared;j++)
+            {
+                int i=(index+j)%prepared;
+                var h=Marshal.PtrToStructure<Header>(headers[i]);
+                if((h.Flags&1)!=0)Inspect(i,(int)h.Recorded);
+            }
             for(int i=0;i<Count;i++)
             {
                 if(i<prepared)
                 {
-                    var h=Marshal.PtrToStructure<Header>(headers[i]);
-                    if((h.Flags&1)!=0) Inspect(i,(int)h.Recorded);
                     if(waveInUnprepareHeader(device,headers[i],HeaderSize)!=0) continue;
                 }
                 if(headers[i]!=IntPtr.Zero) {Marshal.FreeHGlobal(headers[i]);headers[i]=IntPtr.Zero;}

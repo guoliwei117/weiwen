@@ -32,6 +32,8 @@ namespace WeiWen
         {
             try
             {
+                if(args[0]=="--breath"){Render.BubbleBreathFilm();return 0;}
+                if(args[0]=="--gesture"){Motion();BodyChecks();return 0;}
                 if(args[0]=="--session"){SessionChecks();return 0;}
                 if(args[0]=="--fusion"){FusionChecks();return 0;}
                 if(args[0]=="--fusion-film"){Render.FusionFilm();return 0;}
@@ -66,7 +68,10 @@ namespace WeiWen
                     for(int i=0;i<4;i++) Report(Prompts.FromText(text,(Kind)i,i)?.Text??"none");
                     return 0;
                 }
+                if(args[0]=="--response-preview"){ResponsePreview();return 0;}
+                if(args[0]=="--dialogue"){DialogueChecks();FusionChecks();return 0;}
                 if(args[0]!="--test")return 2;
+                DialogueChecks();
                 CrownChecks();SoftMotionChecks();TendrilChecks();GravityChecks();GazeChecks();ThermalChecks();BodyChecks();
                 Motion(); Timelines(); Skeleton(); Questions(); Audio(); PreferencesUI(); Visuals(); FogChecks(); SuspendChecks(); Modes();
                 CatalogUi();CatalogTransport().GetAwaiter().GetResult();
@@ -93,10 +98,18 @@ namespace WeiWen
             Check(Trace(.025,7,16,30,86,170,390)==Rub.Move,"Fast straight move cannot wake");
             Check(Trace(.03,3,-5,2,-4,6,-3)==Rub.Move,"Mouse jitter ignored");
             Check(Trace(.13,19,34,27,9,1)==Rub.Stir,"Small shake merely stirs");
-            Check(Trace(.16,55,-42,44)==Rub.Wake && meter.Ready,"Two rapid reversals wake");
+            Check(Trace(.16,55,-42,44)!=Rub.Wake,"Two ordinary reversals no longer wake");
+            Check(Trace(.045,34,-34,34,-34,34,-34,34,-34)!=Rub.Wake,"Fast small shakes cannot wake");
+            Check(Trace(.12,400,360,420,370,430)!=Rub.Wake,"A long drag with small corrections cannot wake");
+            Check(Trace(.23,110,-90,110,-90)!=Rub.Wake,"Wide but slow shakes cannot wake");
+            Check(Trace(.14,100,-80,96,-86)==Rub.Wake && meter.Ready,"Four strong alternating strokes wake on release");
+            Check(Trace(.13,75,-75,75,-75,75)==Rub.Wake,"Strong swings can start from the middle");
+            meter.Begin(new Point(),0);
+            for(int i=1;i<=72;i++)meter.Move(new Point(108*Math.Sin(i*Math.PI/20),0),i*.008);
+            Check(meter.Ready,"Dense mouse samples count full swings");
             Check(Trace(.78,55,-42,44)!=Rub.Wake,"Slow drag cannot wake");
-            meter.Begin(new Point(0,0),0);meter.Move(new Point(0,-61),.15);meter.Move(new Point(0,9),.30);
-            Check(meter.Move(new Point(0,-49),.44)==Rub.Wake,"Vertical shake also supported");
+            meter.Begin(new Point(0,0),0);meter.Move(new Point(0,-108),.14);meter.Move(new Point(0,84),.28);meter.Move(new Point(0,-92),.42);
+            Check(meter.Move(new Point(0,92),.56)==Rub.Wake,"Vertical shake also supported");
         }
         static void Timelines()
         {

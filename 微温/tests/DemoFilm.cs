@@ -158,7 +158,7 @@ namespace WeiWen
                 if(i>=72&&i<110)
                 {
                     double f=(i-72)/38.0;
-                    var shift=new Vector(Math.Sin(f*Math.PI*5)*67*Math.Sin(f*Math.PI),-56*Math.Sin(f*Math.PI));
+                    var shift=new Vector(Math.Sin(f*Math.PI*9)*108*Math.Sin(f*Math.PI),-56*Math.Sin(f*Math.PI));
                     rig.Drag(head+shift/1.65);
                     mouse=home+(head-new Point(80,145))*1.65+shift;held=true;
                     shake.Move(mouse,t);art.Effort=shake.Effort;

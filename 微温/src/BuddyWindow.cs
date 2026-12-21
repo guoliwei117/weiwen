@@ -23,14 +23,17 @@ namespace WeiWen
         internal SettingsWindow Settings;
         internal readonly bool Isolated;
         Voice mic;
+        Point lastReplyPointer;
+        ResponseLine hoverReply;
         double lastVoice, pressTime;
         Point origin, originalAnchor, previous, grip;
         Rub rubbing;
         ActionId pressed;
         double distance;
-        bool shuttingDown;
+        bool shuttingDown,demoOnShake;
         internal double Now=>clock();
-        internal Point Anchor=>new Point(Left+MiddleX,Top+Ground);
+        bool wide;
+        internal Point Anchor=>new Point(Left+Art.Anchor.X,Top+Art.Anchor.Y);
 
         public BuddyWindow(bool isolated=false):this(isolated,isolated?new Preferences():Preferences.Load(),ScreenArea.Current,Desktop.IdleSeconds,null,new OpenAiReader()){}
         internal BuddyWindow(bool isolated,Preferences options,FindSurface active,Func<double> idle,Func<double> seconds,OpenAiReader reader)
@@ -40,7 +43,7 @@ namespace WeiWen
             findSurface=active;idleSeconds=idle;agent=reader;
             clock=seconds??(()=>watch.Elapsed.TotalSeconds);
             Config=options;
-            State.Joined+=lesson.Asked;
+            State.Joined+=q=>lesson.Asked(q);
             State.Interval=Config.Interval;
             WindowStartupLocation=WindowStartupLocation.Manual;
             Title="微温";WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
@@ -58,7 +61,7 @@ namespace WeiWen
             heartbeat.Tick+=(s,e)=>Tick();
             Closed+=(s,e)=>
             {
-                shuttingDown=true;heartbeat.Stop();CancelGesture();AbortReading();
+                shuttingDown=true;heartbeat.Stop();CancelGesture();PauseReading(true);
                 Settings?.Close();
                 if(!Isolated)TrayDetach();
             };
@@ -92,7 +95,10 @@ namespace WeiWen
             double margin=77*Config.Scale+11;
             double x=Math.Max(wa.Left+margin,Math.Min(wa.Right-margin,a.X));
             double y=Math.Max(wa.Top+156*Config.Scale+9,Math.Min(wa.Bottom-68*Config.Scale-5,a.Y));
-            Left=Math.Round(x-MiddleX);Top=Math.Round(y-Ground);
+            // Only expand the transparent surface while bubbles are visible.
+            Left=wide?wa.Left:Math.Round(x-MiddleX);Top=wide?wa.Top:Math.Round(y-Ground);
+            Width=wide?wa.Width:1000;Height=wide?wa.Height:804;
+            Art.Anchor=new Point(x-Left,y-Top);
             Art.Work=new Rect(wa.Left-Left,wa.Top-Top,wa.Width,wa.Height);
         }
         void Home()
@@ -108,16 +114,20 @@ namespace WeiWen
             Topmost=false;Topmost=true;
             Art.Flash("我在这儿  ·  右键设置",3.7);
         }
-        internal void SleepNow()
+        internal void SleepNow()=>StopStudy(false);
+        internal void EndStudy()=>StopStudy(true);
+        void StopStudy(bool finish)
         {
             if(shuttingDown)return;
-            CancelGesture();AbortReading();
+            demoOnShake=false;CancelGesture();PauseReading(finish);
             Art.AllowHint=false; Art.Menu=false;Art.ScreenStatus="";Art.Toast="";
-            State.Sleep(Now); Art.Air.ShowManual=false;Tick();
+            if(finish){State.EndStudy(Now);Art.Flash("学习已结束，记忆已清空",3);}
+            else State.Sleep(Now);
+            Art.Air.ShowManual=false;Tick();
         }
         internal void WakeNow()
         {
-            AbortReading();Art.AllowHint=false;Art.Menu=false;Art.Toast="";
+            Art.AllowHint=false;Art.Menu=false;Art.Toast="";
             Art.AwakenedAt=Now;
             StartStudy(Config.Source);
             Art.Flash((Config.WholeDesktop?"整个桌面":"前台窗口")+(Config.Source==Mode.Cloud?" · 云端共读":" · 本机共读"),3.5);
@@ -126,22 +136,26 @@ namespace WeiWen
         {
             if(shuttingDown)return;
             if(Settings!=null){Settings.Activate();return;}
-            CancelGesture(); CancelThinking();StopScan();
+            CancelGesture(); StopDialogue(); CancelThinking();StopScan();
             if(State.Live)State.SetPause(true,Now);
             var win=Settings=new SettingsWindow(Config,Anchor,agent.Usage);
             if(Isolated)win.Panel.Persist=p=>{};
+            if(State.Dozing)win.Panel.RequireShake();
             win.Panel.ExitRequested+=Close;
-            win.Panel.DemoRequested+=()=>{win.Close();Art.AwakenedAt=Now;StartStudy(Mode.Demo);};
+            win.Panel.DemoRequested+=()=>{win.Close();ApplyAction(ActionId.Sample);};
             win.Panel.Applied+=(p,start)=>
             {
-                bool refresh=State.Sharing && (Config.Source!=p.Source || Config.Endpoint!=p.Endpoint || Config.ApiKey!=p.ApiKey || Config.Model!=p.Model || Config.WholeDesktop!=p.WholeDesktop||Config.TextOnly!=p.TextOnly||Config.Interval!=p.Interval);
+                demoOnShake=false;
+                start=start && State.Live;
+                bool refresh=State.Sharing && (Config.Source!=p.Source || Config.Endpoint!=p.Endpoint || Config.ApiKey!=p.ApiKey || Config.Model!=p.Model || Config.WholeDesktop!=p.WholeDesktop||Config.Dialogue!=p.Dialogue||Config.TextOnly!=p.TextOnly||Config.Interval!=p.Interval);
+                if(Config.ApiKey!=p.ApiKey)account++;
                 double old=Config.Scale;
                 Config=Art.Config=p; State.Interval=p.Interval;
                 if(old!=p.Scale){Art.Resize();MoveAnchor(Anchor);}
                 if(refresh||start)SleepNow();
                 win.Close();
                 if(start)WakeNow();
-                else if(refresh)
+                else if(refresh || State.Dozing)
                 {
                     Art.Flash("设置已保存，摇醒后生效",3.6);
                 }
@@ -173,11 +187,11 @@ namespace WeiWen
                 if(e.ClickCount>=2 && hit==ActionId.Move)
                 {
                     CancelGesture();
-                    if(State.Dozing)WakeNow();else SleepNow();e.Handled=true;return;
+                    Art.Menu=false;Art.Pat(Now);Tick();e.Handled=true;return;
                 }
-                Art.Dragging=true;grip=Art.Model(local);shake.Begin(origin,Now);
-                BeginContact();
-                Scene.Cursor=Cursors.SizeAll;
+                grip=Art.Model(local);shake.Begin(origin,Now);Art.Effort=0;
+                // Keep the nose bubble intact until the first click becomes a drag.
+                if(!State.Dozing || hit!=ActionId.Move)BeginContact();
             }
             else if(hit==ActionId.Talk)BeginVoice();
             Tick();e.Handled=true;
@@ -197,10 +211,11 @@ namespace WeiWen
         {
             if(Art==null)return;
             if(pressed==ActionId.None)UpdatePointer(e.GetPosition(Scene));
-            else if(Art.Dragging)Track(Desktop.Mouse());
+            else if(Art.Dragging || pressed==ActionId.Move)Track(Desktop.Mouse());
         }
         void BeginContact()
         {
+            Art.Dragging=true;Scene.Cursor=Cursors.SizeAll;
             var rig=Art.Pet.Rig;
             int limb=BubbleArt.IsLimb(pressed)?(int)pressed-(int)ActionId.ArmL:-1;
             rig.Grab(limb,grip);
@@ -211,6 +226,11 @@ namespace WeiWen
             if((cursor-previous).Length<.55)return;
             Vector drift=cursor-origin;
             distance=Math.Max(distance,drift.Length);
+            if(!Art.Dragging)
+            {
+                if(distance<4)return;
+                BeginContact();
+            }
             var gesture=shake.Move(cursor,now);
             if(gesture>rubbing) rubbing=gesture;
             if(State.Dozing) Art.Effort=Math.Max(Art.Effort,shake.Effort);
@@ -224,18 +244,22 @@ namespace WeiWen
         {
             if(pressed==ActionId.None)return;
             var hit=pressed;
-            if(Art.Dragging)Track(Desktop.Mouse());
+            if(Art.Dragging || hit==ActionId.Move)Track(Desktop.Mouse());
             bool click=hit==Art.At(e.GetPosition(Scene));
             pressed=ActionId.None; Art.Dragging=false;Art.Pet.Rig.Release();
             if(Scene.IsMouseCaptured)Scene.ReleaseMouseCapture();
             if(hit==ActionId.Talk)EndVoice(false);
             else if(hit==ActionId.Move||BubbleArt.IsLimb(hit))
             {
-                if(State.Dozing && rubbing==Rub.Wake)WakeNow();
+                if(State.Dozing && rubbing==Rub.Wake)
+                {
+                    if(demoOnShake){demoOnShake=false;Art.AwakenedAt=Now;StartStudy(Mode.Demo);}
+                    else WakeNow();
+                }
                 else if(State.Dozing && rubbing==Rub.Stir) State.Stir(Now);
                 else if(distance<4 && Now-pressTime<.55)
                 {
-                    if(State.Dozing)Art.Flash("抓住头，左右摇两下",2.8);
+                    if(State.Dozing)Art.Flash(demoOnShake?"用力摇醒试一题":"抓住头，快速大幅来回摇",2.8);
                     else if(State.Live && hit==ActionId.Move)ToggleMenu();
                 }
             }
@@ -251,12 +275,18 @@ namespace WeiWen
                 case ActionId.Open: ToggleMenu();break;
                 case ActionId.Settings: OpenSettings();break;
                 case ActionId.Stop: SleepNow();break;
-                case ActionId.Follow:WakeNow();break;
-                case ActionId.Sample: StartStudy(Mode.Demo);break;
+                case ActionId.EndStudy: EndStudy();break;
+                case ActionId.Follow:if(State.Live)WakeNow();break;
+                case ActionId.Sample:
+                    if(State.Dozing){demoOnShake=true;Art.Flash("用力摇醒试一题",4);}
+                    else {Art.AwakenedAt=Now;StartStudy(Mode.Demo);}
+                    break;
+                case ActionId.CancelResponse:if(dialogueRequest!=null)StopDialogue();break;
                 case ActionId.Skip:State.Finish(Now,false);break;
                 case ActionId.Silent:State.Finish(Now,true);break;
                 case ActionId.Close:Art.Menu=false;break;
                 case ActionId.Ask:
+                    State.QuietUntil=0;
                     Art.Menu=false;nextCheck=0;
                     if(State.Full || State.Merging)break;
                     State.ResumeStudy(Now);
@@ -267,7 +297,7 @@ namespace WeiWen
         }
         void ToggleMenu()
         {
-            if(State.Phase==Phase.Dissolving || State.Phase==Phase.Listening || State.Merging)return;
+            if(State.Phase==Phase.Responding || State.Phase==Phase.Dissolving || State.Phase==Phase.Listening || State.Merging)return;
             Art.Menu=!Art.Menu;
             if(Art.Menu && State.Sharing){CancelThinking();StopScan();}
             nextCheck=0;
@@ -284,16 +314,18 @@ namespace WeiWen
             lastVoice=Now;
             State.Listen(Now);
             Art.Air.MicOn=false;Art.Air.Level=0;Art.Air.Heard=false;
-            if(!Isolated){ mic=new Voice();Art.Air.MicOn=mic.Start(); }
+            if(!Isolated){ mic=new Voice(State.Semantic(Config));Art.Air.MicOn=mic.Start(); }
         }
         void EndVoice(bool cancel)
         {
-            bool heard=false;
+            bool heard=false;byte[] wave=null;
             if(mic!=null)
             {
-                mic.Dispose();heard=mic.Meter.Heard;mic=null;
+                mic.Dispose();heard=mic.Meter.Heard;
+                wave=mic.TakeAudio(heard&&!cancel && State.Phase==Phase.Listening && State.Semantic(Config));mic=null;
             }
             if(State.Phase!=Phase.Listening)return;
+            if(wave!=null){Art.Air.MicOn=false;Art.Air.ShowManual=false;Converse(wave);return;}
             State.Release(!cancel&&heard,Now);
             Art.Air.MicOn=false; Art.Air.ShowManual=!heard&&!cancel;
             if(!heard && !cancel)Art.Flash("可以再按住说，或点我说完了",3.2);
@@ -321,10 +353,21 @@ namespace WeiWen
             {
                 // A drifting bubble can move under a still mouse without a WM_MOUSEMOVE.
                 var cursor=pointer??Desktop.Mouse();
-                UpdatePointer(new Point(cursor.X-Left,cursor.Y-Top));
+                var pt=new Point(cursor.X-Left,cursor.Y-Top);
+                if(State.Phase==Phase.Responding && State.Reply!=null && Art.Air.Orb.Contains(pt,3))
+                {
+                    if((pt-lastReplyPointer).Length>2)hoverReply=State.Reply;
+                    if(hoverReply==State.Reply)State.HoldReply(now);
+                }
+                else hoverReply=null;
+                lastReplyPointer=pt;
+                UpdatePointer(pt);
             }
+            Art.Air.Breath(State,now);
             RefreshGuard();
             if(State.Advance(now))GetQuestion();
+            bool showOrbs=State.Active!=null && !(State.Dozing && Art.Air.Stored);
+            if(IsVisible && showOrbs!=wide){wide=showOrbs;MoveAnchor(Anchor);}
             Point? local=pointer.HasValue&&State.Live?new Point(pointer.Value.X-Left,pointer.Value.Y-Top):(Point?)null;
             Art.Update(now,false,local);
             RefreshOverlayMasks();

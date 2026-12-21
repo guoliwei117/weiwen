@@ -30,7 +30,7 @@ namespace WeiWen
             var b=state.Active;
             bool illusion=b.Topic=="解释深度错觉";
             if(b.Question.Kind!=Kind.WhatIf)return;
-            var a=state.Bubbles.LastOrDefault(x=>!x.Joined && x.Topic==b.Topic &&
+            var a=state.LessonBubbles.LastOrDefault(x=>!x.Joined && x.Topic==b.Topic &&
                 x.Question.Kind==Kind.Cause);
             if(a==null)return;
             var joined=illusion
@@ -59,7 +59,7 @@ namespace WeiWen
         {
             if(state.Fusion!=null || state.Bubbles.Count<2 || string.IsNullOrWhiteSpace(current) ||
                 new Reading(current).Sensitive)return;
-            var live=state.Bubbles.Where(x=>!x.Joined && Specific(x.Topic) && Has(current,x.Topic)).ToArray();
+            var live=state.LessonBubbles.Where(x=>!x.Joined && Specific(x.Topic) && Has(current,x.Topic)).ToArray();
             var clauses=Regex.Split(current,@"[。！？；\r\n]");
             int best=0;
             Bubble left=null,right=null;Question result=null;
@@ -90,7 +90,7 @@ namespace WeiWen
         // specific live set that was sent, never to indices that can shift in flight.
         public static string Candidates(Session state,bool asking)
         {
-            var items=state.Bubbles.Where(b=>!b.Joined).ToArray();
+            var items=state.LessonBubbles.Where(b=>!b.Joined).ToArray();
             if(state.Fusion!=null || items.Length+(asking?1:0)<2)return "";
             return string.Join("\n",items.Select(x=>x.Id+" "+x.Question.Text));
         }
@@ -112,7 +112,7 @@ namespace WeiWen
         {
             var m=study.Merge;
             if(!study.Learning || study.Timing=="wait" || m?.Question==null || lesson.Asked(m.Question.Text))return false;
-            Bubble Find(int id)=>id==0?fresh:state.Bubbles.FirstOrDefault(x=>x.Id==id && x!=fresh);
+            Bubble Find(int id)=>id==0?fresh:state.LessonBubbles.FirstOrDefault(x=>x.Id==id && x!=fresh);
             var a=Find(m.First);var b=Find(m.Second);
             if(a==null || b==null || a==b)return false;
             string context=study.Topic+" "+study.Summary,combined=m.Question.Text;

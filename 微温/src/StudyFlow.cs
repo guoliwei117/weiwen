@@ -9,7 +9,7 @@ namespace WeiWen
     {
         const double AutoSleepSeconds=120,FirstCheck=15,SegmentSeconds=60;
         readonly ReadingMemory memory=new ReadingMemory();
-        readonly Lesson lesson=new Lesson();
+        Lesson lesson=new Lesson();
         IReadingSurface selection;
         readonly FindSurface findSurface;
         readonly Func<double> idleSeconds;
@@ -43,18 +43,14 @@ namespace WeiWen
                 State.ResumeAt(Now,confirmed);
             }
             State.ForgetProposal();
-            memory.Clear();selection=null;nextScan=retryAfter=0;rejected=false;
-            ResetSegment();
-        }
-        void AbortReading()
-        {
-            ClearWindow();lesson.Clear();confirmed=completed=0;nextCheck=0;
+            lastEvidence=null;memory.Clear();selection=null;nextScan=retryAfter=0;rejected=false;
             ResetSegment();
         }
 
         internal void StartStudy(Mode mode)
         {
-            AbortReading();
+            if(State.Live)SleepNow();
+            scope=ReadingScope(mode);
             Art.Toast="";Art.ScreenStatus="";Art.Menu=false;Art.Air.ShowManual=false;
             Mist.Prewarm();
             wokeAt=lastMotionAt=lastStudyAt=Now;
@@ -63,21 +59,12 @@ namespace WeiWen
         bool AutoSleepDue(double now)
         {
             if(!State.Live)return false;
-            if(State.Phase==Phase.Listening)
+            if(State.Phase==Phase.Listening || State.Phase==Phase.Responding)
             {
                 lastMotionAt=lastStudyAt=now;
                 return false;
             }
             if(State.Phase==Phase.Dissolving && State.Acknowledged)lastMotionAt=lastStudyAt=State.Since;
-            // Reading a verified static slide needs no mouse input. Do not apply this to
-            // a blank desktop, a waiting bubble, a paused window or a stale capture.
-            if(State.Sharing && confirmedHere && !Art.Menu && Settings==null &&
-                ((State.Phase==Phase.Reading && !State.Paused && now-memory.LastAt<7.8) ||
-                 State.Phase==Phase.Thinking && !forceAsk))
-            {
-                lastMotionAt=now;
-                return false;
-            }
             return (now-lastMotionAt>=AutoSleepSeconds && idleSeconds()>=AutoSleepSeconds) ||
                 (State.Sharing && now-lastStudyAt>=AutoSleepSeconds);
         }
@@ -99,8 +86,8 @@ namespace WeiWen
         void RefreshGuard()
         {
             if(!State.Live)return;
-            State.Held=Art.Menu || Settings!=null || Art.Dragging || Art.ReadingBubble;
-            if(State.Held || State.Merging)
+            State.Held=Now<State.QuietUntil || Art.Menu || Settings!=null || Art.Dragging || Art.ReadingBubble;
+            if(State.Held || State.Merging || Art.Air.InFlight)
             {
                 State.SetPause(true,Now);nextCheck=0;
                 StopScan();CancelThinking();
@@ -132,11 +119,14 @@ namespace WeiWen
             bool cloud=State.Mode==Mode.Cloud;
             bool useful=memory.Ready(now,State.Mode,Config.TextOnly);
             bool study=cloud || memory.Current.StudyContent || selection.HasStudyTitle;
-            bool wait=!useful || !forceAsk && (!study || memory.Quiet || now<retryAfter);
+            if(useful && !memory.Hidden && request==null && (memory.Current.StudyContent || selection.HasStudyTitle))
+                TryResume(memory.Current.Page+"\n"+memory.Current.Captions);
+            bool stalled=memory.Stalled(now) || (!memory.MayAsk(now) && (State.Remaining<=1 || State.Elapsed>=Session.EarliestOpportunity));
+            bool wait=!useful || !forceAsk && (!study || stalled || now<retryAfter);
             if(!cloud && !wait && !forceAsk)confirmedHere=true;
             State.SetPause(wait || request!=null && State.Remaining<.6,now);
             Art.ScreenStatus=memory.Hidden?"隐私内容 · 暂停":
-                memory.Samples<1?"正在跟看":memory.Quiet?"等新内容":!useful?"等画面或字幕":
+                memory.Samples<1?"正在跟看":stalled?"等新内容":!useful?"等画面或字幕":
                 !study || now<retryAfter?"等待学习内容":cloud && !confirmedHere?"正在辨认课程":
                 State.Full?"五个问题，先聊一个吧":
                 "共学 "+Lesson.Stamp(State.Elapsed)+(State.Adaptive?"":" / "+Lesson.Stamp(State.Elapsed+State.Remaining));
@@ -201,6 +191,7 @@ namespace WeiWen
                             memory.Add(frame,notes,captured);frame=null;
                             if(memory.Hidden)
                             {
+                                lastEvidence=null;
                                 State.ForgetProposal();CancelThinking();State.ResumeAt(Now,confirmed);ResetSegment();
                             }
                             else
@@ -288,7 +279,7 @@ namespace WeiWen
                 try
                 {
                     if(!Guard())return;
-                    if(!memory.Ready(end,State.Mode,Config.TextOnly)||memory.Quiet&&!manual)
+                    if(!memory.Ready(end,State.Mode,Config.TextOnly)||!manual && (memory.Stalled(end) || (ask || opportunity) && !memory.MayAsk(end)))
                     {
                         CancelThinking();return;
                     }
@@ -310,6 +301,7 @@ namespace WeiWen
                                 rejected=true;retryAfter=Now+FirstCheck;
                                 Art.ScreenStatus="等待学习内容";return;
                             }
+                            credit+=TryResume(result.Topic+" "+result.Summary,result.Topic);
                             lesson.Remember(completed+credit,result.Topic,result.Summary,notes);
                             confirmedHere=true;rejected=false;lastStudyAt=Now;
                             confirmed=credit;notesFrom=end;
@@ -319,7 +311,7 @@ namespace WeiWen
                                 // A natural break can bring the next review forward. A course
                                 // still mid-explanation can continue beyond the three-minute target.
                                 checkpoint=Math.Max(confirmed+20,checkpoint);
-                                if(!result.CanInterrupt(credit) || lesson.Asked(result.Question.Text))
+                                if(!memory.MayAsk(Now) || !result.CanInterrupt(credit) || lesson.Asked(result.Question.Text))
                                 {
                                     if(result.Timing!="wait" && memory.LastBoundary<=end)
                                         QuestionFusion.Cloud(State,lesson,result,null,Now);
@@ -351,6 +343,10 @@ namespace WeiWen
                         q=memory.AskLocal(end,kind,State.Turn);
                     }
                     if(!Guard())return;
+                    if(!manual && !memory.MayAsk(Now))
+                    {
+                        State.ResumeAt(Now,credit);return;
+                    }
                     if(q==null || lesson.Asked(q.Text))
                     {
                         memory.Result(false);
@@ -361,7 +357,6 @@ namespace WeiWen
                         confirmed=manual?credit:0;ResetSegment();return;
                     }
                     memory.Result(true);memory.FinishTurn();lesson.Asked(q);
-                    if(!manual)lastMotionAt=Now;
                     completed+=credit;confirmed=0;ResetSegment();
                     if(result!=null)
                     {

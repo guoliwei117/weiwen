@@ -22,7 +22,31 @@ namespace WeiWen
         public Pose LastPose;
         public Rect Panel=Rect.Empty;
         double awake, heat=.09, yaw=.72,focus;
-        double bubble=1;
+        double bubble=1,patAt=-10;
+        bool popped;
+        Point burst;
+        Point BubbleCenter=>Pet.Nose+new Vector(1.53,.92)*Thermal.BubbleRadius(LastPose);
+        public void Pat(double now)
+        {
+            patAt=now;
+            popped=State.Dozing && LastPose.SleepBubble>.1;
+            if(popped){burst=BubbleCenter;bubble=0;}
+            Toast="";AllowHint=false;
+        }
+        void PaintPop(DrawingContext d)
+        {
+            double u=(Time-patAt)/.34;
+            if(!popped || u<0 || u>=1)return;
+            double spread=1-(1-u)*(1-u);
+            for(int i=0;i<8;i++)
+            {
+                double a=.22+i*Math.PI/4;
+                var direction=new Vector(Math.Cos(a),Math.Sin(a));
+                var pos=burst+direction*(4+spread*(i%2==0?22:15))+new Vector(0,9*u*u);
+                double radius=(i%2==0?2.1:1.4)*(1-u*u);
+                d.DrawEllipse(B(i%2==0?"A7DCFF":"E9B9F4",1-u),Stroke(Colors.White,.85,1-u),pos,radius,radius);
+            }
+        }
         public double Scale=>Config.Scale;
         public bool ReadingBubble=>State.Active!=null && (Air.Open || Over==ActionId.Talk ||
             Over==ActionId.Skip || Over==ActionId.Silent || State.Phase==Phase.Listening);
@@ -41,6 +65,8 @@ namespace WeiWen
             var a=Air.Hit(p);
             if(a!=ActionId.None) return a;
             if(!Menu && Air.Pick(State,p)!=null)return ActionId.Talk;
+            if(State.Dozing && LastPose.SleepBubble>.15 &&
+                (Model(p)-BubbleCenter).Length<=Thermal.BubbleRadius(LastPose)+3)return ActionId.Move;
             int k=Pet.Hit(Model(p));
             return k<0?(k==-1?ActionId.Move:ActionId.None):ActionId.ArmL+k;
         }
@@ -73,7 +99,7 @@ namespace WeiWen
             // it through emergence, even after an immediate manual question.
             double gather=0;
             if(State.Phase==Phase.Reading&&!State.Paused)gather=Smooth(1-State.Remaining/2.45);
-            if(State.Phase==Phase.Thinking)gather=1;
+            if(State.Phase==Phase.Thinking || State.Phase==Phase.Responding && State.Reply==null)gather=1;
             if(State.Phase==Phase.Asking)gather=1-Smooth((age-1.05)/1.7);
             focus=Lerp(focus,gather,snap?1:1-Math.Exp(-dt*(gather>focus?5.4:3.9)));
             if(!Dragging)Effort*=Math.Exp(-dt*6);
@@ -84,12 +110,13 @@ namespace WeiWen
             p.Focus=focus;
             bool listening=State.Phase==Phase.Listening;
             bool asking=State.Phase==Phase.Asking||listening;
-            bool calm=asleep&&!Dragging&&!Pet.Rig.Dynamics.Held&&awake<.17;
+            p.Puff=Air.Breath(State,now);
+            bool calm=asleep && !Air.InFlight && now-patAt>.86 && !Dragging&&!Pet.Rig.Dynamics.Held&&awake<.17;
             bubble=Follow(bubble,calm?1:0,calm?3.9:17);
             p.SleepBubble=Smooth(bubble);
             p.Stretch=State.Dozing?0:Motion.Stretch(wake);
             // Demo and local questions can skip the Thinking frame entirely.
-            double thought=State.Phase==Phase.Thinking?1:
+            double thought=State.Phase==Phase.Thinking || State.Phase==Phase.Responding && State.Reply==null?1:
                 State.Phase==Phase.Reading&&!State.Paused?Smooth(1-State.Remaining/1.65):0;
             p.Thinking=Follow(LastPose.Thinking,thought,7);
             p.Asking=Follow(LastPose.Asking,asking?1:0,6.5);
@@ -101,9 +128,17 @@ namespace WeiWen
             p.Waiting=State.Question!=null;
             p.Energy=Effort;
             if(State.Phase==Phase.Dissolving && State.Acknowledged) p.Nodding=Motion.Nod(age);
+            if(State.Reply?.Kind=="got")p.Nodding=Motion.Nod(age);
+            if(State.Reply?.Kind=="rest")p.Blink=Math.Max(p.Blink,Smooth(age/.45)*Smooth((3.2-age)/.6));
+            if(State.Active?.FollowUp==true && now<State.FollowUntil)
+                p.Look+=.5*Math.Sin(Math.Min(1,(State.FollowUntil-now)/6)*Math.PI);
+            Air.CloudVoice=State.Semantic(Config);
+            p.Nodding=Math.Max(p.Nodding,.8*Motion.Nod((now-patAt)*1.8));
+            p.Nodding=Math.Max(p.Nodding,.2*p.Puff);
             Eyes.Update(ref p,State.Live?pointer:null,World(Pet.Rig.Head.XY),Scale,dt);
             LastPose=p;
             Pet.Frame(p,dt);
+            Air.Mouth=World(Pet.Nose);
             Air.UpdateBubbles(State,World(Pet.Rig.Bead.XY),Anchor,Work,now,
                 !Menu&&(Over==ActionId.Talk||Over==ActionId.Skip||Over==ActionId.Silent));
         }
@@ -126,6 +161,7 @@ namespace WeiWen
             d.PushTransform(new TranslateTransform(Origin.X,Origin.Y));
             d.PushTransform(new ScaleTransform(Scale,Scale));
             Pet.Composite(d,LastPose);
+            PaintPop(d);
             d.Pop();d.Pop();
             Point tip=World(Pet.Rig.Bead.XY);
             double age=Math.Max(0,Time-State.Since);
@@ -158,13 +194,13 @@ namespace WeiWen
             if(State.Dozing)
             {
                 string message=null;
-                if(Dragging && Effort>=.995) message="醒啦，松开我吧";
+                if(Dragging && Effort>=1) message="醒啦，松开我吧";
                 else if(Dragging && Pet.Rig.Dynamics.Crown && !Pet.Rig.Dynamics.Lifted) message="松手，我会弹回来";
                 else if(Dragging && Pet.Rig.Held>=0) message="松手，我会坐回来";
-                else if(Dragging) message="来回摇两下";
+                else if(Dragging) message="用力快速来回摇";
                 else if(showToast) message=Toast;
-                else if(State.Phase==Phase.Stirring)message="唔…再摇两下嘛";
-                else if(BodyHover||AllowHint&&Time<9)message=BubbleArt.IsLimb(Over)?"拉拉手脚，松开回弹":"摇醒自动共读  ·  右键设置";
+                else if(State.Phase==Phase.Stirring)message="唔…再用力摇一摇";
+                else if(BodyHover||AllowHint&&Time<9)message=BubbleArt.IsLimb(Over)?"拉拉手脚，松开回弹":"用力摇醒共读  ·  右键设置";
                 if(message!=null) Air.Pill(d,x,y,message,ActionId.Settings,C("897BCE"));
             }
             else if(!Dragging)

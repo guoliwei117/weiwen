@@ -12,16 +12,36 @@ namespace WeiWen
         readonly Dictionary<Bubble,Mist> orbs=new Dictionary<Bubble,Mist>();
         readonly Thermal.QuestionDrop pair=new Thermal.QuestionDrop();
         Fusion animation;
+        bool asleep;
+        double transition=-100;
+        public Point Mouth;
+        public bool InFlight{get;private set;}
+        public bool Stored=>asleep && !InFlight;
+        public double Breath(Session state,double now)
+        {
+            if(asleep!=state.Dozing)
+            {
+                asleep=state.Dozing;
+                transition=state.Active==null?-100:now;
+            }
+            if(state.Active==null)transition=-100;
+            double age=now-transition, stagger=.125*Math.Max(0,state.Bubbles.Count-1);
+            InFlight=age<1.04+stagger;
+            if(!InFlight)return 0;
+            double start=asleep?.19:0, end=(asleep?.82:.39)+stagger;
+            return Smooth((age-start)/.14)*(1-Smooth((age-end)/.21));
+        }
         Point startA,startB,meeting;
         static readonly Point[] Above={new Point(174,364),new Point(68,309),new Point(290,348),
             new Point(203,244),new Point(318,217)};
         static readonly Point[] Beside={new Point(173,90),new Point(279,121),new Point(380,77),
             new Point(205,-19),new Point(326,-36)};
         internal Mist View(Bubble b)=>b!=null && orbs.TryGetValue(b,out var view)?view:null;
-        public bool Animating=>animation!=null || orbs.Values.Any(o=>o.Emergence<1 || (o.Expanded>.01 && o.Expanded<.995));
+        public bool Animating=>InFlight || animation!=null || orbs.Values.Any(o=>o.Emergence<1 || (o.Expanded>.01 && o.Expanded<.995));
         public bool Open=>orbs.Values.Any(o=>o.Expanded>.04);
         public Bubble Pick(Session state,Point p)
         {
+            if(InFlight || asleep)return null;
             bool CanHit(Bubble b)=>state.CanAnswer(b) && View(b)?.Contains(p,BubbleArt.Rows(b.Question))==true;
             if(CanHit(state.Active))return state.Active;
             for(int i=state.Bubbles.Count-1;i>=0;i--)
@@ -55,6 +75,7 @@ namespace WeiWen
                 Orb.Reset();Orb.Manual=false;animation=null;
                 return;
             }
+            int order=0;
             var selected=View(state.Active);
             foreach(var b in state.Bubbles)
             {
@@ -63,7 +84,17 @@ namespace WeiWen
                 bool front=b==state.Active;
                 if(front)Orb=orb;
                 var phase=front?state.Phase:Phase.Asking;
-                var dest=Target(anchor,work,b.Slot,now);
+                var start=created && b.Joined && animation!=null?meeting:Target(anchor,work,b.Slot,now);
+                bool frozen=asleep || InFlight || orb.Focused || front && hover;
+                orb.Float(start,anchor,work,b,now,frozen);
+                if(!frozen)
+                {
+                    foreach(var other in orbs.Values)
+                        if(other!=orb)orb.Avoid(other.Destination,102);
+                    orb.Avoid(anchor-new Vector(0,87),147);
+                    orb.Confine(work);
+                }
+                var dest=orb.Destination;
                 if(!front && selected!=null && selected.Expanded>.01)
                 {
                     // Leave breathing space around the open question. Only its
@@ -74,10 +105,11 @@ namespace WeiWen
                     double dy=(delta.Y<0?-1:1)*Math.Min(76,gap*1.45)*amount;
                     dest.Y=Math.Max(work.Top+55,Math.Min(work.Bottom-55,dest.Y+dy));
                 }
-                Point? berth=state.Bubbles.Count>1 || b.Joined?dest:(Point?)null;
+                Point? berth=dest;
                 Point? origin=created && b.Joined?(animation!=null?meeting:dest):(Point?)null;
-                orb.Update(tip,anchor,work,b.Question,phase,now,b.Born,front && hover,
-                    front && orb.Manual && now<orb.ManualUntil,berth,origin,!front);
+                orb.Update(tip,anchor,work,b.Question,phase,now,b.Born,front && hover && !InFlight,
+                    front && (state.Phase==Phase.Responding || b.FollowUp && now<state.FollowUntil || orb.Manual && now<orb.ManualUntil),berth,origin,!front);
+                orb.Breathe(Mouth,asleep,now-transition,order++);
             }
             if(!state.Merging){animation=null;return;}
             if(animation!=state.Fusion)
@@ -90,19 +122,20 @@ namespace WeiWen
         }
         public Rect DrawBubbles(DrawingContext d,Session state,Point tip,double scale)
         {
+            if(Stored)return Rect.Empty;
             void Paint(Bubble b)
             {
                 bool front=b==state.Active;
                 var phase=front?state.Phase:Phase.Asking;
                 if(!front)d.PushOpacity(1-.45*Smooth(Orb.Expanded));
-                View(b).Draw(d,b.Question,phase,Time,Time-state.Since,tip,this,scale,front);
+                View(b).Draw(d,b.Question,phase,Time,Time-state.Since,tip,this,scale,front,state.Reply,b.FollowUp);
                 if(!front)d.Pop();
             }
             foreach(var b in state.Bubbles)
                 if(b!=state.Active && animation?.Includes(b)!=true)Paint(b);
             if(animation!=null)DrawJoin(d,animation);
             if(animation?.Includes(state.Active)!=true)Paint(state.Active);
-            return Orb.Box(BubbleArt.Rows(state.Question));
+            return InFlight?Rect.Empty:Orb.Box(BubbleArt.Rows(state.Question));
         }
         void DrawJoin(DrawingContext d,Fusion f)
         {

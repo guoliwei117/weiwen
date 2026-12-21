@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace WeiWen
 {
@@ -59,7 +60,7 @@ namespace WeiWen
         }
     }
 
-    // Lives from wake to sleep. Keep every approved segment locally as text.
+    // Only approved text survives sleep. Raw frames and the OCR buffer belong to ReadingMemory.
     // A bounded prompt carries the opening, the course progression and recent details.
     internal sealed class Lesson
     {
@@ -67,7 +68,43 @@ namespace WeiWen
         public int Count=>sections.Count;
         public bool Asked(string question)=>questions.Contains(question);
         public void Asked(Question question)=>questions.Add(question.Text);
-        public void Clear(){sections.Clear();questions.Clear();}
+        public void Clear(){sections.Clear();questions.Clear();topics.Clear();}
+        readonly List<string> topics=new List<string>();
+        public void Compact()
+        {
+            var brief=sections.Distinct().ToList();
+            sections.Clear();
+            if(brief.Count>7)sections.Add(Excerpt(brief[0],140));
+            sections.AddRange(brief.Skip(Math.Max(0,brief.Count-7)).Select(x=>Excerpt(x,180)));
+            if(questions.Count>32)questions.RemoveRange(0,questions.Count-32);
+        }
+        static HashSet<string> Terms(string text)
+        {
+            var terms=new HashSet<string>();
+            foreach(Match m in Regex.Matches(text.ToLowerInvariant(),@"[a-z]{5,}|[一-龥]{3,}"))
+            {
+                var word=m.Value;
+                if(word[0]<128)terms.Add(word);
+                else for(int i=0;i<=word.Length-3;i++)terms.Add(word.Substring(i,3));
+            }
+            return terms;
+        }
+        public int Match(string text,string concept)
+        {
+            int score=0;
+            foreach(var topic in topics)
+            {
+                if(topic.Length<3 || Regex.IsMatch(topic,@"^(?:课程|第.+[章节讲]|公开课|学习内容|课堂笔记|课件|lecture|chapter|lesson)$",RegexOptions.IgnoreCase))continue;
+                if(string.Equals(concept,topic,StringComparison.OrdinalIgnoreCase))score=20;
+                else if(topic.Length>=4 && text.IndexOf(topic,StringComparison.OrdinalIgnoreCase)>=0)
+                    score=Math.Max(score,12);
+            }
+            var words=Terms(text);
+            var common=Terms(string.Join(" ",sections));
+            common.IntersectWith(words);
+            if(common.Count>=5 && common.Count*3>=Math.Min(90,words.Count))score+=common.Count;
+            return score;
+        }
         public static string Stamp(double time)=>string.Format("{0:00}:{1:00}",(int)time/60,(int)time%60);
         public static string Excerpt(string text,int limit)
         {
@@ -80,6 +117,12 @@ namespace WeiWen
             string entry=(topic+" "+summary).Trim();
             if(string.IsNullOrEmpty(entry))entry=notes;
             if(string.IsNullOrWhiteSpace(entry))return;
+            string subject=string.IsNullOrWhiteSpace(topic)?Prompts.Concept(Excerpt(notes??"",600)):topic.Trim();
+            if(!string.IsNullOrEmpty(subject) && subject.Length<=48)
+            {
+                topics.Remove(subject);topics.Add(subject);
+                if(topics.Count>8)topics.RemoveAt(0);
+            }
             sections.Add(Stamp(seconds)+" "+Excerpt(entry,420));
         }
         public string Context()

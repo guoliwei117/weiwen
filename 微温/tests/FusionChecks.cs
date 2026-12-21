@@ -46,7 +46,7 @@ namespace WeiWen
             {
                 art=new StageArt(s,new Preferences{Scale=scale},new Point(x,y),new Rect(0,0,1366,768));
                 art.Update(t,true);
-                var bounds=Rect.Intersect(art.Work,new Rect(x-500,y-526,1000,804));
+                var bounds=art.Work;
                 for(int i=0;i<5;i++)
                 {
                     var b=all[i];var orb=art.Air.View(b);
@@ -61,6 +61,20 @@ namespace WeiWen
             }
             Report("INFO  five-bubble minimum centre spacing "+spacing.ToString("F1"));
             Check(inside && clear && spacing>86 && picks,"All five orbs stay reachable across 18 corner, centre and scale layouts");
+            var screen=new Rect(0,0,1920,1080);
+            var roaming=new BubbleArt();
+            double left=screen.Right;
+            for(int i=0;i<900;i++)
+            {
+                roaming.UpdateBubbles(s,new Point(1740,800),new Point(1740,960),screen,t+i*.08,false);
+                foreach(var question in all)
+                {
+                    var mist=roaming.View(question);
+                    left=Math.Min(left,mist.Position.X);
+                    if(!screen.Contains(mist.Box(2)))throw new Exception("Drift clipped at work area");
+                }
+            }
+            Check(left<screen.Width*.25,"Bubbles reach the far side of a wide screen while staying in bounds");
             s.Select(second);
             s.Listen(t);s.Select(first);s.Release(false,t+.2);
             Check(s.Active==second && s.Bubbles.Count==5,"Silent release and pointer drift keep the selected question");
@@ -120,7 +134,13 @@ namespace WeiWen
                 "Unknown IDs, unsafe suggestions and unsupported topics keep the originals");
             Check(QuestionFusion.Cloud(s,lesson,Read(a.Id,joint),b2,t),"Grounded cloud synthesis can join a new and an old question");
             Run(3.6);s.Sleep(t);Run(2);
-            Check(s.Fusion==null && s.Active==null && s.Bubbles.Count==0,"Sleep clears even an in-flight fusion");
+            Check(s.Fusion==null && s.Active==b2 && s.Bubbles.SequenceEqual(new[]{a,b2}) && !s.CanAnswer(a),
+                "Sleep cancels an in-flight fusion and keeps both original bubbles");
+            s.Stir(t);Run(2);s.Begin(Mode.Cloud,t);
+            Check(s.CanAnswer(a) && QuestionFusion.Candidates(s,true)=="" && !s.Propose(a,b2,new Question(Kind.Cause,joint),"",t),
+                "Old bubbles survive a weak shake and wake without entering the new lesson");
+            s.Select(a);s.Finish(t,true);s.Sleep(t);s.Begin(Mode.Local,t);
+            Check(s.Bubbles.Single()==b2 && s.CanAnswer(b2),"Sleeping during dissolution keeps only the unanswered bubble");
             Start(Mode.Demo);
             for(int i=0;i<6;i++)
             {
@@ -153,7 +173,42 @@ namespace WeiWen
             for(int i=0;i<14;i++){now+=.09;host.Tick();}
             Check(hit==ActionId.Skip && host.State.Bubbles.Count==3 && !host.State.Bubbles.Contains(target),
                 "The visible skip control dismisses only its owning bubble");
-            host.SleepNow();host.Close();
+            var retained=host.State.Active;
+            host.Art.Over=ActionId.Talk;
+            for(int i=0;i<10;i++){now+=.09;host.Tick();}
+            host.SleepNow();
+            Render.Paint(1000,804,1,host.Art.Paint);
+            Check(host.State.Bubbles.Count==3 && host.Art.Air.View(retained).Expanded==0 &&
+                host.Art.Air.InFlight && !host.Art.Air.Buttons.Any(x=>x.Id==ActionId.Skip),
+                "Manual sleep closes controls and begins an inhale");
+            for(int i=0;i<24;i++){now+=.07;host.Tick();}
+            Render.Paint(1000,804,1,host.Art.Paint);
+            Check(host.Art.Air.Stored && host.Art.Panel.IsEmpty && host.State.Bubbles.All(x=>host.Art.Air.View(x).Outside==0),
+                "After inhaling no questions remain visible");
+            host.Art.Over=ActionId.None;
+            host.WakeNow();
+            Check(host.Art.Air.InFlight && host.Art.Air.Pick(host.State,host.Art.Air.Mouth)==null,
+                "Returning bubbles cannot be clicked in flight");
+            for(int i=0;i<24;i++){now+=.07;host.Tick();}
+            Check(host.Art.Air.Pick(host.State,host.Art.Air.View(retained).Position)==retained,
+                "The retained question can be picked again after waking");
+            host.ApplyAction(ActionId.Open);
+            Render.Paint(1000,804,1,host.Art.Paint);
+            var end=host.Art.Air.Buttons.Single(x=>x.Id==ActionId.EndStudy);
+            host.ApplyAction(host.Art.At(end.Box.TopLeft+new Vector(15,12)));
+            Check(host.State.Dozing && host.State.Bubbles.Count==0 && !host.Art.Menu,
+                "End study menu button clears pending bubbles and stops reading");
+            host.Close();
+            var notes=new Lesson();
+            for(int i=0;i<70;i++)
+            {
+                notes.Remember(i*60,"光合作用",new string((char)88,400),"");
+                notes.Asked(new Question(Kind.Cause,"问题"+i+"？"));
+            }
+            notes.Compact();
+            Check(notes.Count==8 && notes.Context().Length<2000 && notes.Asked("问题69？") && !notes.Asked("问题0？") &&
+                notes.Match("光合作用的两个阶段","光合作用")>0 && notes.Match("解释深度错觉","解释深度错觉")==0,
+                "Sleep bounds notes and question history and distinguishes unrelated material");
         }
     }
 }

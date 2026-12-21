@@ -9,7 +9,7 @@ using static WeiWen.Ink;
 
 namespace WeiWen
 {
-    internal enum ActionId { None, Move, ArmL, ArmR, LegL, LegR, Sample, Talk, Skip, Silent, Stop, Settings, Ask, Follow, Close, Open }
+    internal enum ActionId { None, Move, ArmL, ArmR, LegL, LegR, Sample, Talk, Skip, Silent, Stop, Settings, Ask, Follow, Close, Open, EndStudy, CancelResponse }
     internal struct Target
     {
         public Rect Box;
@@ -28,7 +28,7 @@ namespace WeiWen
             set{Orb.Manual=value;Orb.ManualUntil=value?Time+3.4:0;}
         }
         public double Level;
-        public bool Heard, MicOn;
+        public bool Heard, MicOn, CloudVoice;
 
         public static bool IsLimb(ActionId a)=> a>=ActionId.ArmL && a<=ActionId.LegR;
         public ActionId Hit(Point p)
@@ -61,8 +61,10 @@ namespace WeiWen
             SmallButton(d,new Rect(x-123,b.Top+74,88,36),full?"回到问题":"现在提问",full?ActionId.Close:ActionId.Ask,true);
             SmallButton(d,new Rect(x-29,b.Top+74,82,36),demo?"开始共读":"试一题",demo?ActionId.Follow:ActionId.Sample);
             SmallButton(d,new Rect(x+58,b.Top+74,65,36),"休眠",ActionId.Stop);
-            Center(d,"右键打开设置",x,b.Top+130,11.5,Hint,false,Dpi);
-            Buttons.Add(new Target(new Rect(x-62,b.Top+116,124,27),ActionId.Settings));
+            Center(d,"设置",x-46,b.Top+130,12,Hint,false,Dpi);
+            Center(d,"结束学习",x+38,b.Top+130,12,Text,false,Dpi);
+            Buttons.Add(new Target(new Rect(x+1,b.Top+116,74,27),ActionId.EndStudy));
+            Buttons.Add(new Target(new Rect(x-75,b.Top+116,58,27),ActionId.Settings));
         }
 
         public static string[] Lines(string question,int count)

@@ -70,6 +70,20 @@ namespace WeiWen
             state.Hurry();To(7.8);state.Present(Prompts.Demo(Kind.Example,1),state.Generation,art.Time);
             art.Born=art.Time;To(9);state.Finish(9,false);To(9.32);
             Check(art.LastPose.Nodding==0,"Deferring a question does not trigger the answer nod");
+            To(11);art.Pat(11);To(11.18);
+            Check(state.Live && art.LastPose.Nodding>.5,"Patting an awake buddy keeps the session active");
+            state.Sleep(11.18);To(14);
+            var generation=state.Generation;
+            var nose=art.Pet.Nose+new Vector(1.53,.92)*Thermal.BubbleRadius(art.LastPose);
+            Check(art.At(art.World(nose))==ActionId.Move,"Nose bubble accepts the same gesture as the head");
+            art.Pat(14);To(14.18);
+            Render.Paint(1000,804,1,art.Paint);
+            Check(art.LastPose.SleepBubble==0 && art.LastPose.Nodding>.5 && !state.Sharing,
+                "A pat pops the bubble without starting observation");
+            To(14.8);Check(art.LastPose.SleepBubble==0,"Bubble stays gone briefly");
+            To(16);
+            Check(state.Phase==Phase.Sleeping && state.Generation==generation && art.LastPose.SleepBubble>.99,
+                "Bubble regrows while the same sleep continues");
         }
     }
 }

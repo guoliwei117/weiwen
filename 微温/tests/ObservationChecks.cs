@@ -28,6 +28,26 @@ namespace WeiWen
                 Check(!detector.Select(image,.267) && detector.Select(image,4.2),"Ignore flicker and refresh a static lesson locally");
             }
             detector.Clear();
+            using(var frame=new Bitmap(960,540,PixelFormat.Format32bppRgb))
+            {
+                var flow=new ReadingMemory();
+                var detect=new ChangeDetector();
+                for(int i=0;i<4;i++)
+                {
+                    var box=new Rectangle(120+i*130,42,128,128);
+                    frame.Tag=new[]{box};
+                    using(var g=Graphics.FromImage(frame)){g.Clear(Color.White);g.FillRectangle(Brushes.DimGray,box);}
+                    Check(detect.Select(frame,i)==(i==0),"Moving bubble mask is ignored at "+i);
+                    flow.Add(Snapshot.FromBitmap(frame,false,false),new Reading("解释深度错觉是指高估自己对事物的理解。"+i),4*i);
+                }
+                Check(flow.Stalled(12) && flow.LastChange<0 && !flow.MayAsk(12),"Overlay motion and a ticking clock cannot sustain study");
+                flow.Add(Snapshot.FromBitmap(frame,false,false),new Reading("控制变量是指保持其他实验条件相同。"),14);
+                Check(flow.MayAsk(14) && flow.Stalled(24),"Novel learning content grants a ten-second activity window");
+                flow.Result(true);
+                flow.Add(Snapshot.FromBitmap(frame,false,false),new Reading("控制变量是指保持其他实验条件相同。"),15);
+                Check(!flow.MayAsk(15) && flow.Quiet,"One question consumes the new content");
+                flow.Clear();
+            }
             var history=new Lesson();
             for(int i=0;i<180;i++)history.Remember(i*60,"知识点"+i+" ",new string('学',220),"");
             string context=history.Context();

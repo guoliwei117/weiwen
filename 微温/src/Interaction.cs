@@ -6,7 +6,7 @@ using System.Windows;
 namespace WeiWen
 {
     internal enum Mode { Demo, Local, Cloud }
-    internal enum Phase { Sleeping, Stirring, Reading, Thinking, Asking, Listening, Dissolving }
+    internal enum Phase { Sleeping, Stirring, Reading, Thinking, Asking, Listening, Responding, Dissolving }
     internal enum Kind { Retell, Cause, WhatIf, Example }
     internal enum Rub { Move, Stir, Wake }
     internal sealed class Question
@@ -32,13 +32,41 @@ namespace WeiWen
             path.Clear(); Ready = false; Effort = 0;
             path.Add(new Sample { Pos = p, At = t });
         }
+        // Measure complete strokes between extrema, independent of mouse polling rate.
+        // Cap each stroke so a long relocation cannot pay for short corrections.
+        double Strength(bool horizontal)
+        {
+            double Axis(Point pt)=>horizontal?pt.X:pt.Y;
+            double start=Axis(path[0].Pos),peak=start,low=start,high=start,travel=0;
+            int sign=0,legs=0;
+            foreach(var sample in path)
+            {
+                double x=Axis(sample.Pos);
+                if(sign==0)
+                {
+                    low=Math.Min(low,x);high=Math.Max(high,x);
+                    if(high-low<84)continue;
+                    start=x==high?low:high;
+                    sign=Math.Sign(x-start);peak=x;
+                }
+                else if((x-peak)*sign>0)peak=x;
+                else if((peak-x)*sign>=84)
+                {
+                    travel+=Math.Min(155,Math.Abs(peak-start));legs++;
+                    start=peak;peak=x;sign=-sign;
+                }
+            }
+            if(sign==0)return 0;
+            travel+=Math.Min(155,Math.Abs(peak-start));
+            return Math.Min(1,Math.Min((legs+1)/4.0,travel/480));
+        }
         public Rub Move(Point p, double t)
         {
             if (Ready) return Rub.Wake;
             if (path.Count == 0) Begin(p,t);
             if ((p-path[path.Count-1].Pos).Length >= 3)
                 path.Add(new Sample { Pos=p, At=t });
-            while (path.Count>1 && t-path[0].At > 1.15) path.RemoveAt(0);
+            while (path.Count>1 && t-path[0].At > .76) path.RemoveAt(0);
             Point anchor=path[0].Pos;
             Vector dir = new Vector();
             int turns=0;
@@ -54,16 +82,15 @@ namespace WeiWen
                 dir=stride/d;
                 anchor=path[i].Pos;
             }
-            double dt=Math.Max(0.075,t-path[0].At);
-            Effort=Math.Min(1,Math.Min(travel/122,travel/dt/178)*Math.Min(1,turns/2.0));
-            Ready=turns>=2 && Effort>=0.999;
+            Effort=Math.Max(Strength(true),Strength(false));
+            Ready=Effort>=1;
             if(Ready) return Rub.Wake;
             if (turns>=1 && travel>=34 && strongest>=15) return Rub.Stir;
             return Rub.Move;
         }
     }
 
-    // All timings in seconds, from a monotonic clock. No speech content in this state machine.
+    // All timings in seconds, from a monotonic clock.
     internal sealed partial class Session
     {
         public Phase Phase {get; private set;} = Phase.Sleeping;
@@ -89,12 +116,14 @@ namespace WeiWen
         public double Remaining => Adaptive||Full?double.PositiveInfinity:Math.Max(0,duration-elapsed);
 
         void Change(Phase p,double now) { Phase=p; Since=last=now; }
-        void Clear()
+        void ResetLesson(bool keepQuestions)
         {
-            Generation++; ClearBubbles(); Paused=false; Acknowledged=false;
+            Reply=null;QuietUntil=FollowUntil=0; Generation++; ResetBubbles(keepQuestions); Paused=false; Acknowledged=false;
             Turn=0; Mode=Mode.Demo; NextKind=Kind.Cause; elapsed=delay=0;urgent=false;
         }
-        public void Sleep(double t) { Clear(); Heat=.09; Change(Phase.Sleeping,t); }
+        public void Sleep(double t) { ResetLesson(true); Heat=.09; Change(Phase.Sleeping,t); }
+        public void EndStudy(double t){ResetLesson(false);Heat=.09;Change(Phase.Sleeping,t);}
+        public void RestoreTurn(int turn,Kind next){Turn=turn;NextKind=next;}
         public void Stir(double t)
         {
             if(!Dozing) return;
@@ -102,7 +131,7 @@ namespace WeiWen
         }
         public void Begin(Mode m,double t)
         {
-            Clear(); Mode=m; NextKind=Kind.Cause;
+            ResetLesson(Dozing); Mode=m; NextKind=Kind.Cause;
             NewPage(t,true);
         }
         void NewPage(double t, bool first)
@@ -136,15 +165,33 @@ namespace WeiWen
         {
             double dt=Math.Max(0,Math.Min(.4,t-last)); last=t;
             AdvanceFusion(dt,t);
+            if(Phase==Phase.Responding)
+            {
+                if(Reply!=null && t>=replyUntil)
+                {
+                    var response=Reply;
+                    if(response.Kind=="retry" || response.Kind=="unsure")
+                    {
+                        Reply=null;Heat=resumeHeat;
+                        Change(resumeReading?Phase.Reading:Phase.Asking,t);
+                    }
+                    else
+                    {
+                        Acknowledged=false;
+                        Change(Phase.Dissolving,t);
+                    }
+                }
+                return false;
+            }
             if(Phase==Phase.Stirring && t-Since>1.65) Sleep(t);
             else if(Phase==Phase.Asking && !Paused && !Held && !Merging && t-Since>=4.25)
                 NewPage(t,false);
             else if(Phase==Phase.Dissolving)
             {
-                Heat=.17+.83*Math.Pow(Math.Max(0,1-(t-Since)/.87),2);
+                Heat=.17+(Reply==null?.83:Math.Max(0,Heat-.17))*Math.Pow(Math.Max(0,1-(t-Since)/.87),2);
                 if(t-Since>=1.03)
                 {
-                    RemoveActive();
+                    Reply=null;RemoveActive();
                     if(resumeReading){Heat=resumeHeat; Change(Phase.Reading,t);}
                     else NewPage(t,false);
                 }

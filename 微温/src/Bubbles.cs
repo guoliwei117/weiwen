@@ -7,7 +7,9 @@ namespace WeiWen
     internal sealed class Bubble
     {
         public readonly int Id,Slot;
-        public readonly Question Question;
+        public Question Question;
+        public bool FollowUp;
+        public string Previous="";
         public readonly string Topic;
         public readonly double Born;
         public readonly bool Joined;
@@ -46,13 +48,20 @@ namespace WeiWen
         public bool Full=>bubbles.Count>=Capacity;
         public bool Held;
         public event Action<Question> Joined;
-        int serial;
+        int serial,lessonStart;
+        // Retained questions are answerable, but never part of a later lesson or model request.
+        public IEnumerable<Bubble> LessonBubbles=>bubbles.Where(b=>b.Id>lessonStart);
+        public bool CurrentQuestion=>Active!=null && Active.Id>lessonStart;
         bool resumeReading;
         double resumeHeat;
         void RememberPhase(){resumeReading=Phase==Phase.Reading;resumeHeat=Heat;}
-        void ClearBubbles()
+        void ResetBubbles(bool keepQuestions)
         {
-            bubbles.Clear();Active=null;Fusion=null;Held=resumeReading=false;
+            if(!keepQuestions){bubbles.Clear();Active=null;}
+            else if(Phase==Phase.Dissolving)RemoveActive();
+            foreach(var b in bubbles)b.Previous="";
+            lessonStart=serial;
+            Fusion=null;Held=resumeReading=false;
         }
         void AddBubble(Question question,double t,string topic)
         {
@@ -75,8 +84,8 @@ namespace WeiWen
         public void ForgetProposal(){if(!Merging)Fusion=null;}
         public bool Propose(Bubble a,Bubble b,Question combined,string topic,double now)
         {
-            if(Fusion!=null || a==b || !bubbles.Contains(a) || !bubbles.Contains(b) ||
-                a.Joined || b.Joined || combined==null || bubbles.Any(x=>x.Question.Text==combined.Text))
+            if(Fusion!=null || a==b || !LessonBubbles.Contains(a) || !LessonBubbles.Contains(b) ||
+                a.FollowUp || b.FollowUp || a.Joined || b.Joined || combined==null || bubbles.Any(x=>x.Question.Text==combined.Text))
                 return false;
             double settle=Math.Max(a.Born,b.Born)+3.35-now;
             Fusion=new Fusion(a,b,combined,topic,Math.Max(.85,settle));

@@ -8,7 +8,7 @@ namespace WeiWen
     internal sealed partial class Thermal
     {
         V lateral,vertical,forward;
-        double side,up,peak,bright,hot,pulse,open,joy,flame,eyeX,eyeY;
+        double side,up,peak,bright,hot,pulse,open,joy,flame,eyeX,eyeY,puff;
         void Orient(Pose p)
         {
             var sim=Rig.Dynamics;
@@ -27,6 +27,7 @@ namespace WeiWen
             vertical=down*Math.Cos(c)-across*Math.Sin(c);
             side=Math.Sin(Rig.PeakAngle-sim.Angle); up=-Math.Cos(Rig.PeakAngle-sim.Angle); peak=Rig.Peak;
             pulse=Math.Sin(p.Time*2.1);
+            puff=p.Puff;
             hot=SS((p.Heat-.38)*1.6); bright=SS((p.Heat-.09)*2.17);
             joy=SS(p.Nodding*2.15);
             open=p.Awake*(1-joy)*(1-Math.Max(p.Blink,Rig.Dynamics.Squeeze));
@@ -74,6 +75,14 @@ namespace WeiWen
             c.Tint(255,183,152,SS(tip*8)*SS((u-.87)*6)*(.31+.49*hot));
             c.Tint(255,249,238,rim*Sat(.66+.22*key-.72*shade));
             // Ink marks live on the head. Their separation and size foreshorten with the local basis.
+            // A small pursed mouth, in the same face coordinates as the nose.
+            if(puff>.01 && f>.5 && Math.Abs(py-.205)<.23)
+            {
+                double lip=Sq(px/(.145*puff))+Sq((py-.205)/(.164*puff));
+                c.Tint(255,183,192,SS(1.75-lip)*.76);
+                c.Tint(79,48,119,SS((1.15-lip)*2.4));
+                c.Tint(246,147,182,SS((.72-lip)*2)*SS((py-.195)*12));
+            }
             px-=eyeX;py-=eyeY;
             if(f>.34 && Math.Abs(py)<.165)
             {

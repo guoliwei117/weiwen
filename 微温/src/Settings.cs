@@ -16,7 +16,8 @@ namespace WeiWen
         readonly TextBox api=new TextBox();
         readonly ComboBox model=new ComboBox{IsEditable=true,IsTextSearchEnabled=false,StaysOpenOnEdit=true,MaxDropDownHeight=350,
             ItemsSource=OpenAiReader.Presets,VerticalContentAlignment=VerticalAlignment.Center,HorizontalContentAlignment=HorizontalAlignment.Stretch};
-        readonly CheckBox textOnly=new CheckBox{Content="只发识别文字，省去图片用量",VerticalContentAlignment=VerticalAlignment.Center,Foreground=B(Hint),FontSize=12.5,Cursor=Cursors.Hand};
+        readonly CheckBox dialogue=new CheckBox{Content="语义回应 · 松手后上传录音，转写和回应另计费",Foreground=B(Hint),FontSize=12.5,Cursor=Cursors.Hand};
+        readonly CheckBox textOnly=new CheckBox{Content="读屏只发文字，省去图片用量",VerticalContentAlignment=VerticalAlignment.Center,Foreground=B(Hint),FontSize=12.5,Cursor=Cursors.Hand};
         readonly TextBlock usage=Txt("",12,C("756289"));
         readonly TextBlock timing=Txt("",12,Hint);
         readonly PasswordBox secret=new PasswordBox();
@@ -40,11 +41,17 @@ namespace WeiWen
         public Func<Preferences,CancellationToken,System.Threading.Tasks.Task> TestConnection=(p,ct)=>new OpenAiReader().ProbeAsync(p,ct);
         internal TextBox AddressBox=>api;
         internal ComboBox ModelBox=>model;
+        internal CheckBox DialogueBox=>dialogue;
         internal CheckBox TextOnlyBox=>textOnly;
         internal Button DesktopButton=>desktop;
         internal PasswordBox KeyBox=>secret;
         internal Button ApiButton=>cloud;
         internal Button SaveButton=>save;
+        internal void RequireShake()
+        {
+            start.Visibility=Visibility.Collapsed;
+            demo.ToolTip="选择后需要用力摇醒微温，才会开始演示。";
+        }
         internal Button TestButton=>test;
         internal string Notice=>status.Text;
 
@@ -142,8 +149,11 @@ namespace WeiWen
             Add(Row(local,cloud),8);
             Add(hint,6);
             textOnly.IsChecked=p.TextOnly;
-            textOnly.ToolTip="仅发送课程笔记和识别文字。关闭后，分段判断和提问还会发送动态选取的关键帧。";
+            textOnly.ToolTip="读屏仅发送课程笔记和识别文字。关闭后，分段判断和提问还会发送动态选取的关键帧。";
             Add(textOnly,7);
+            dialogue.IsChecked=p.Dialogue;
+            dialogue.ToolTip="只对本轮云端新题启用。把录音发给下方接口转写，再发送转写、题目和课程笔记。支持 gpt-transcribe 的服务可用。";
+            Add(dialogue,7);
             var label=Txt("API Key",13,Text,true);
             reset.Height=24;reset.FontSize=12;reset.Background=Brushes.Transparent;reset.Foreground=B(Hint);
             Add(Pair(label,reset,43),9);
@@ -177,7 +187,7 @@ namespace WeiWen
             var delayRow=Row(delays);delayRow.Margin=new Thickness(0,7,0,0);choices.Children.Add(delayRow);
             Add(choices,11);
             Add(Pair(Txt("桌面大小",13.8,Text,true),Row(sizes),222),10);
-            Add(Txt("按住气泡才会开启麦克风，只测音量，不保存录音。",12,Hint),11);
+            Add(Txt("按住气泡才开麦。默认只测音量，开启语义回应后会上传录音。",12,Hint),11);
             var quit=Btn("退出微温");quit.Background=Brushes.Transparent;quit.Foreground=B("805B70");quit.Width=84;
             quit.HorizontalAlignment=HorizontalAlignment.Left;
             var actions=Row(start,save); start.Height=save.Height=38;
@@ -199,6 +209,7 @@ namespace WeiWen
             api.TextChanged+=(s,e)=>
             {
                 RestorePresets(false);
+                dialogue.IsChecked=false;
                 bool hadKey=secret.Password.Length>0;
                 if(hadKey)secret.Clear();
                 Edited();
@@ -229,7 +240,7 @@ namespace WeiWen
             try
             {
                 string host=Preferences.Address(api.Text).IdnHost;
-                textOnly.Visibility=usage.Visibility=modelNote.Visibility=source==Mode.Cloud?Visibility.Visible:Visibility.Collapsed;
+                dialogue.Visibility=textOnly.Visibility=usage.Visibility=modelNote.Visibility=source==Mode.Cloud?Visibility.Visible:Visibility.Collapsed;
                 modelNote.Text=OpenAiReader.Description(model.Text.Trim());
                 modelNote.ToolTip=modelNote.Text;
                 string range=whole?"整个桌面":"前台窗口";
@@ -237,12 +248,12 @@ namespace WeiWen
                     "Sol 分段判断，向 "+host+" 发送"+range+(textOnly.IsChecked==true?"文字及笔记。":"关键帧、文字及笔记。");
             }
             catch { hint.Text="请填写支持 Responses API 的接口地址。"; }
-            hint.ToolTip=hint.Text+(source==Mode.Cloud?" 使用 gpt-6.2-sol 判断学习状态，选择的模型负责提问，均会产生用量。":"")+" 唤醒后按 15 FPS 采集，休眠时清除课程记忆。";
+            hint.ToolTip=hint.Text+(source==Mode.Cloud?" 使用 gpt-6.2-sol 判断学习状态，选择的模型负责提问，均会产生用量。":"")+" 唤醒后按 15 FPS 采集，休眠保留摘要，结束学习清空记忆。";
         }
         Preferences Read(bool testing=false,bool listing=false)
         {
             var p=new Preferences{ApiKey=secret.Password.Trim(),Model=listing?OpenAiReader.DefaultModel:model.Text.Trim(),Endpoint=api.Text.Trim(),
-                Source=testing?Mode.Cloud:source,WholeDesktop=whole,TextOnly=textOnly.IsChecked==true,Scale=Preferences.Sizes[sizeIndex],Interval=Preferences.Times[delayIndex],
+                Source=testing?Mode.Cloud:source,WholeDesktop=whole,TextOnly=textOnly.IsChecked==true,Dialogue=source==Mode.Cloud && dialogue.IsChecked==true,Scale=Preferences.Sizes[sizeIndex],Interval=Preferences.Times[delayIndex],
                 Remember=remember.IsChecked==true&&secret.Password.Trim().Length>0};
             if(p.Source==Mode.Local && p.ApiKey.Length==0)
             {

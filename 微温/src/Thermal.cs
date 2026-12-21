@@ -10,7 +10,7 @@ namespace WeiWen
     internal struct Pose
     {
         public double Time, Heat, Focus, Awake, Look, Lift, Nodding, Stretch, Blink, Listening, Energy;
-        public double Thinking, Asking, Voice, SleepBubble;
+        public double Thinking, Asking, Voice, SleepBubble, Puff;
         public Vector Eyes,Turn;
         public double Tracking;
         public bool Waiting;

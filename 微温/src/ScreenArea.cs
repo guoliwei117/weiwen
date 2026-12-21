@@ -222,6 +222,7 @@ namespace WeiWen
                 canvas.CopyFromScreen(Bounds.X,Bounds.Y,0,0,Bounds.Size,CopyPixelOperation.SourceCopy);
                 if(!isValid())return false;
                 masks.Add(self);
+                raw.Tag=bubbles?.Select(r=>new RectI(r.X-Bounds.X,r.Y-Bounds.Y,r.Width,r.Height)).ToArray();
                 if(bubbles!=null)masks.AddRange(bubbles);
                 foreach(var region in masks)
                 {
@@ -285,7 +286,19 @@ namespace WeiWen
                 for(int x=0;x<w;x++)
                 {
                     var pixel=tiny.GetPixel(x,y);
-                    pattern[x+y*w]=(byte)((pixel.R*54+pixel.G*183+pixel.B*19)>>8);
+                    pattern[x+y*w]=(byte)Math.Min(254,(pixel.R*54+pixel.G*183+pixel.B*19)>>8);
+                }
+            // 255 marks unavailable samples. Exclude the swept mask on both frames,
+            // including the resize filter fringe, from motion and slide detection.
+            if(frame.Tag is RectI[] covers)
+                foreach(var cover in covers)
+                {
+                    int x0=(int)Math.Floor(cover.Left*(double)w/frame.Width)-2;
+                    int y0=(int)Math.Floor(cover.Top*(double)h/frame.Height)-2;
+                    int x1=(int)Math.Ceiling(cover.Right*(double)w/frame.Width)+2;
+                    int y1=(int)Math.Ceiling(cover.Bottom*(double)h/frame.Height)+2;
+                    for(int y=Math.Max(0,y0);y<Math.Min(h,y1);y++)
+                    for(int x=Math.Max(0,x0);x<Math.Min(w,x1);x++)pattern[x+y*w]=255;
                 }
             // Small Chinese subtitles are lost if Windows OCR sees only the API thumbnail.
             // Keep local pixels at lecture resolution, then erase them before retaining any context.
@@ -319,7 +332,7 @@ namespace WeiWen
             if(a==null || b==null || b.Length!=a.Length) return 1;
             long sum=0;
             for(int i=0;i<a.Length;i++)
-                sum+=Math.Min(Math.Abs(a[i]-b[i]),32);
+                if(a[i]!=255 && b[i]!=255)sum+=Math.Min(Math.Abs(a[i]-b[i]),32);
             return sum/(32.0*a.Length);
         }
     }

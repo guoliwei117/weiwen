@@ -94,6 +94,42 @@ namespace WeiWen
         }
 
         public Point Position{get;private set;}
+        internal Point Destination;
+        Vector velocity;
+        double movedAt;
+        internal void Float(Point start,Point anchor,Rect work,Bubble b,double now,bool freeze)
+        {
+            double dt=Math.Min(.12,Math.Max(0,now-movedAt));movedAt=now;
+            if(velocity.LengthSquared==0)
+            {
+                Destination=start;
+                double side=anchor.X>work.Left+work.Width*.5?-1:1;
+                velocity=new Vector(side*(33+6*Math.Sin(b.Id*4.1)),(b.Slot%2==0?1:-1)*(15+8*Math.Cos(b.Id)));
+                dt=0;
+            }
+            if(freeze)return;
+            double phase=b.Id*2.39996;
+            var wind=new Vector(6*Math.Sin(now*.46+phase),9*Math.Cos(now*.33+phase));
+            Destination+=(velocity+wind)*dt;
+        }
+        internal void Confine(Rect work)
+        {
+            double x=Math.Max(work.Left+56,Math.Min(work.Right-56,Destination.X));
+            double y=Math.Max(work.Top+56,Math.Min(work.Bottom-56,Destination.Y));
+            if(x!=Destination.X)velocity.X=Math.Sign(x-Destination.X)*Math.Abs(velocity.X);
+            if(y!=Destination.Y)velocity.Y=Math.Sign(y-Destination.Y)*Math.Abs(velocity.Y);
+            Destination=new Point(x,y);
+        }
+        internal void Avoid(Point other,double spacing)
+        {
+            var axis=Destination-other;
+            double distance=axis.Length;
+            if(distance>=spacing)return;
+            axis=distance>.01?axis/distance:new Vector(1,0);
+            double approach=Vector.Multiply(velocity,axis);
+            if(approach<0)velocity-=2*approach*axis;
+            Destination+=axis*(spacing-distance);
+        }
         public double Expanded{get;private set;}
         public double Emergence{get;private set;}
         public bool Focused{get;private set;}
@@ -122,6 +158,11 @@ namespace WeiWen
             double dt=Math.Min(.16,elapsed);
             double age=Math.Max(0,time-born);
             Emergence=joined?1:Smooth(age/.86);
+            if(phase==Phase.Sleeping || phase==Phase.Stirring)
+            {
+                hover=keepOpen=Manual=false;
+                Expanded=0;lastInside=-100;
+            }
             if(background)lastInside=-100;
             if((hover&&(joined||age>=1.03))||phase==Phase.Listening||keepOpen)lastInside=time;
             Focused=phase==Phase.Listening||phase==Phase.Dissolving||time-lastInside<.42;
@@ -131,15 +172,10 @@ namespace WeiWen
             if(Focused || Expanded>.12)
             {
                 // Expand inward near screen edges, keeping the original pointer inside.
-                var bounds=Rect.Intersect(work,new Rect(anchor.X-500,anchor.Y-526,1000,804));
+                var bounds=work;
                 double hx=Math.Min(220,bounds.Width*.5),hy=Math.Min(120+15*Math.Max(0,BubbleArt.Rows(q)-2),bounds.Height*.5);
                 var safe=new Point(Math.Max(bounds.Left+hx,Math.Min(bounds.Right-hx,rest.X)),
                     Math.Max(bounds.Top+hy,Math.Min(bounds.Bottom-hy,rest.Y)));
-                if(grouped && rest.Y>anchor.Y-270 && Math.Abs(rest.X-anchor.X)>128)
-                {
-                    double side=Math.Sign(rest.X-anchor.X);
-                    safe.X=Math.Max(bounds.Left+hx,Math.Min(bounds.Right-hx,anchor.X+side*264));
-                }
                 Position=rest+(safe-rest)*Smooth(Expanded);
                 return;
             }
@@ -164,6 +200,40 @@ namespace WeiWen
                 next=rest+(next-rest)*(1-Math.Exp(-dt*(joined && age<.4?1.95:5.4)));
             Position=rest=next;
         }
+        // Keep the ordinary orbit as the destination. Project onto a bowed
+        // path from the moving mouth, preserving continuity if sleep reverses.
+        bool inhaling;
+        double outside=1,from=1,stretch,angle;
+        internal double Outside=>outside;
+        public void Breathe(Point mouth,bool sleep,double age,int index)
+        {
+            if(inhaling!=sleep){from=outside;inhaling=sleep;}
+            double u=Sat((age-.11-index*.125)/.72);
+            outside=Lerp(from,sleep?0:1,u);
+            if(outside>=1)return;
+            var span=Position-mouth;
+            double bend=Math.Min(64,span.Length*.18)*(index%2==0?1:-1);
+            var normal=new Vector(-span.Y,span.X)/Math.Max(1,span.Length);
+            double f=Smooth(outside);
+            f*=2-f;
+            double arc=4*f*(1-f);
+            Position=mouth+span*f+normal*(bend*arc);
+            var tangent=span+normal*(4*bend*(1-2*f));
+            angle=Math.Atan2(tangent.Y,tangent.X)*180/Math.PI;
+            stretch=.42*Math.Sin(Math.PI*Math.Pow(outside,.72));
+        }
+        void DrawBreath(DrawingContext d,int kind,double t)
+        {
+            if(outside<.01)return;
+            double r=36.8*Math.Pow(outside,.82);
+            double bounce=inhaling?0:.13*Math.Sin(Math.PI*Sat((outside-.56)/.44));
+            r*=1+bounce;
+            d.PushOpacity(Smooth(outside/.085));
+            d.PushTransform(new RotateTransform(angle,Position.X,Position.Y));
+            drop.Draw(d,kind,Position,Position,t,r*(1+stretch),r/(1+stretch),0,0,stretch);
+            d.Pop();d.Pop();
+        }
+
         public Rect Box(int rows)
         {
             double w=Lerp(107,436,Expanded), h=Lerp(109,232+Math.Max(0,rows-2)*30,Expanded);
@@ -171,14 +241,18 @@ namespace WeiWen
         }
         public bool Contains(Point pt,int lines)
         {
+            if(outside<1)return false;
             if(!joined && (Emergence<.94 || lastTime-born<1.03))return false;
+            if(Focused && (pt-rest).Length<47)return true;
             Rect b=Box(lines);
             return Sq((pt.X-Position.X)/(b.Width*.433))+Sq((pt.Y-Position.Y)/(b.Height*.431))<1;
         }
 
-        public void Draw(DrawingContext d,Question q,Phase phase,double t,double age,Point tip,BubbleArt ui,double petScale=1,bool front=true)
+        public void Draw(DrawingContext d,Question q,Phase phase,double t,double age,Point tip,BubbleArt ui,double petScale=1,bool front=true,ResponseLine reply=null,bool follow=false)
         {
+            if(outside<1){DrawBreath(d,(int)q.Kind,t);return;}
             bool listen=phase==Phase.Listening;
+            bool reacting=phase==Phase.Responding;
             double vanish=phase==Phase.Dissolving?Sat(age/.92):0;
             int k=(int)q.Kind;
             double x=Position.X,y=Position.Y;
@@ -195,7 +269,7 @@ namespace WeiWen
             double open=cloud+.095*Math.Sin(cloud*Math.PI);
             double puff=1+.06*voice+.15*Smooth(vanish*2.4);
             double rx=Lerp(size*(1-strain),188,open)*puff;
-            var lines=cloud>0?BubbleArt.Lines(q.Text,15):null;
+            var lines=cloud>0?BubbleArt.Lines(reacting?(reply?.Text??"让我想一想…"):q.Text,15):null;
             double ry=Lerp(size*(1+strain),94+Math.Max(0,(lines?.Length??2)-2)*13,cloud)*puff;
             d.PushOpacity(1-Smooth(vanish*1.65));
             if(vanish<.61)
@@ -203,21 +277,25 @@ namespace WeiWen
                 var at=Position+new Vector(direction*2.8,-4)*(scale-1);
                 drop.Draw(d,k,at,tip,t,rx,ry,neck,cloud,spring);
             }
-            if(cloud>.62 && front)
+            if(cloud>.62 && front && !(phase==Phase.Dissolving && reply!=null))
             {
                 d.PushOpacity(Smooth((cloud-.62)/.38)*(1-Smooth(vanish*4)));
                 double top=y-(lines.Length-1)*13-2;
-                Center(d,joined?"一起想想  ·  "+q.Label:q.Label,x,top-31,12.8,Dark[k],true,ui.Dpi);
+                Center(d,reacting?(reply?.Label??"微温"):follow?"我还想问问":joined?"一起想想  ·  "+q.Label:q.Label,x,top-31,12.8,Dark[k],true,ui.Dpi);
                 for(int i=0;i<lines.Length;i++) Center(d,lines[i],x,top+i*26,17.4,Text,false,ui.Dpi);
                 double baseY=top+26*(lines.Length-1)+32;
-                if(listen&&ui.MicOn)
+                if(reacting)
+                {
+                    Center(d,reply==null?"正在转写和思考":reply.Kind=="retry"?"稍后可重说或点「我说完了」":reply.Kind=="unsure"?"这颗气泡先留着":"",x,baseY,12,Hint,false,ui.Dpi);
+                }
+                else if(listen&&ui.MicOn)
                 {
                     for(int i=0;i<11;i++)
                     {
                         double m=1.55+ui.Level*8*(.27+.73*Math.Abs(Math.Sin(t*16+.63*i)));
                         Line(d,Stroke(Dark[k],2.56),x-78+i*4,baseY-m,x-78+i*4,baseY+m);
                     }
-                    Center(d,ui.Heard?"我在听，松手就好":"在听呢…",x+31,baseY,12.7,Dark[k],true,ui.Dpi);
+                    Center(d,ui.CloudVoice?"松手后上传录音":ui.Heard?"我在听，松手就好":"在听呢…",x+31,baseY,12.7,Dark[k],true,ui.Dpi);
                 }
                 else if(listen)Center(d,"麦克风不可用，松手可确认",x,baseY,12,Dark[k],true,ui.Dpi);
                 else if(ui.ShowManual)
@@ -228,10 +306,15 @@ namespace WeiWen
                 }
                 else
                 {
-                    Microphone(d,x-46,baseY,Dark[k],.84);
-                    Center(d,"按住和我说",x+8,baseY,13,Dark[k],true,ui.Dpi);
+                    Microphone(d,x-(ui.CloudVoice?78:46),baseY,Dark[k],.84);
+                    Center(d,ui.CloudVoice?"按住说 · 松手上传录音":"按住和我说",x+8,baseY,13,Dark[k],true,ui.Dpi);
                 }
-                if(!listen && vanish==0)
+                if(reacting && reply==null)
+                {
+                    Center(d,"取消",x+114,top-29,12,Hint,false,ui.Dpi);
+                    ui.Buttons.Add(new Target(new Rect(x+92,top-42,44,26),ActionId.CancelResponse));
+                }
+                if(!listen && !reacting && vanish==0)
                 {
                     double cx=x+114, cy=top-29;
                     Center(d,"稍后",cx,cy,11.6,Hint,false,ui.Dpi);

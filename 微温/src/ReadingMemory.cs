@@ -79,6 +79,38 @@ namespace WeiWen
             now-LastChange>=1.2;
         public int Samples {get;private set;}
         public int Shifts {get;private set;}
+        // Ignore player clocks, punctuation, repeated captions and small OCR jitter.
+        readonly Queue<string> passages=new Queue<string>();
+        static readonly Regex Noise=new Regex(@"[^一-龥a-z]+",RegexOptions.Compiled);
+        double progressAt=double.NegativeInfinity;
+        bool advanced;
+        public bool Stalled(double now)=>Quiet || now-progressAt>=10;
+        public bool MayAsk(double now)=>advanced && !Stalled(now);
+        bool NewText(Reading notes)
+        {
+            bool changed=false;
+            foreach(string line in (notes.Page+"\n"+notes.Captions).Split('\n'))
+            {
+                string s=Noise.Replace(line.ToLowerInvariant(),"");
+                if(s.Length<6)continue;
+                if(s.Length>180)s=s.Substring(0,180);
+                bool similar=false;
+                foreach(var old in passages)
+                {
+                    if(old.Contains(s)){similar=true;break;}
+                    if(Math.Abs(s.Length-old.Length)>2)continue;
+                    int different=0;
+                    for(int i=0;i<Math.Min(old.Length,s.Length) && different<=2;i++)
+                        if(old[i]!=s[i])different++;
+                    if(different<=2){similar=true;break;}
+                }
+                if(similar)continue;
+                passages.Enqueue(s);
+                if(passages.Count>160)passages.Dequeue();
+                changed=true;
+            }
+            return changed;
+        }
         public int Asked {get;private set;}
         public bool EmptyResponse {get;private set;}
         public bool Hidden {get;private set;}
@@ -94,6 +126,7 @@ namespace WeiWen
         {
             Frame?.Discard();
             images.Dispose();Frame=null;Current=Reading.Empty;recent.Clear();Samples=Asked=Shifts=0;
+            passages.Clear();advanced=false;progressAt=double.NegativeInfinity;
             LastAt=LastChange=LastBoundary=-100;EmptyResponse=false;Hidden=false;
         }
         public void Add(Snapshot frame, Reading notes,double now)
@@ -106,17 +139,21 @@ namespace WeiWen
             Hidden=false;
             double change=Frame==null?0:Snapshot.Difference(Frame.Pattern,frame.Pattern);
             bool newWords=notes.Captions.Length>=5 && notes.Captions!=Current.Captions;
+            bool novel=(Frame==null || newWords || notes.Page!=Current.Page) && NewText(notes);
+            // Large visual cuts can carry a diagram-only lesson in vision mode.
+            bool visual=Frame!=null && frame.Png.Length>0 && !notes.Useful && !Current.Useful && change>.26;
+            if(Frame==null)progressAt=now;
+            else if(novel || visual)
+            {
+                advanced=true;progressAt=now;Asked=0;EmptyResponse=false;
+            }
             // A small diagram or lecturer may move on an otherwise static slide.
-            if(Frame!=null && (change>.014 || newWords))
+            if(Frame!=null && (change>.014 || novel))
             {
                 LastChange=now;Shifts++;
             }
             if(Frame!=null && (change>.34 || (newWords || notes.Page!=Current.Page) &&
                 (change>.26 || Conclusion.IsMatch(notes.Captions+"\n"+notes.Page))))LastBoundary=now;
-            if(Frame!=null && (change>.044 || newWords || (change>.004 && notes.Page!=Current.Page)))
-            {
-                Asked=0;EmptyResponse=false;
-            }
             if(Frame==null || newWords || notes.Page!=Current.Page || change>.004 ||
                 (frame.Png.Length>0 && !frame.Png.SequenceEqual(Frame.Png)))
                 images.Add(frame,now,Math.Max(change,newWords?.35:0));
@@ -145,8 +182,8 @@ namespace WeiWen
             return !Hidden && Frame!=null && now-LastAt<7.8 &&
                 ((mode==Mode.Cloud && !textOnly) || Current.Useful || recent.Any(x=>now-x.At<18 && x.Words.Length>=5));
         }
-        public bool Quiet=>Asked>=2 || EmptyResponse;
-        public void Result(bool found){if(found)Asked++;else EmptyResponse=true;}
+        public bool Quiet=>Asked>=1 || EmptyResponse;
+        public void Result(bool found){advanced=false;if(found)Asked++;else EmptyResponse=true;}
         public string Notes(double now,double since=double.NegativeInfinity)
         {
             var keep=recent.Where(x=>now-x.At<=360 && x.At>=since).OrderBy(x=>x.At).Select(x=>x.Words).ToList();

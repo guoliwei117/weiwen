@@ -53,6 +53,7 @@ namespace WeiWen
                 trayMenu.Items.Add("叫回微温",null,(s,e)=>Recall());
                 trayMenu.Items.Add("设置",null,(s,e)=>OpenSettings());
                 trayMenu.Items.Add("让它休眠",null,(s,e)=>SleepNow());
+                trayMenu.Items.Add("结束学习",null,(s,e)=>EndStudy());
                 trayMenu.Items.Add(new Tray.ToolStripSeparator());
                 trayMenu.Items.Add("退出微温",null,(s,e)=>Close());
                 tray=new Tray.NotifyIcon{Icon=trayArt,Text="微温 · 学习搭子",ContextMenuStrip=trayMenu,Visible=true};

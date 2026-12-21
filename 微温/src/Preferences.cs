@@ -15,6 +15,7 @@ namespace WeiWen
         public string Model=OpenAiReader.DefaultModel;
         public bool Remember=false;
         public bool TextOnly=false;
+        public bool Dialogue=false;
         public bool WholeDesktop=false;
         // Never silently reuse a v1 region-only consent as automatic foreground observation.
         public int Format=3;

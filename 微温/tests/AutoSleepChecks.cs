@@ -72,8 +72,10 @@ namespace WeiWen
             await At(240);
             Check(state.Dozing,"120 seconds since the last lesson frame triggers sleep during other desktop work");
 
-            Begin(new ClassPage{Blank=true,HasStudyTitle=true},false);
-            await At(2);await At(105);await At(119.9);
+            Begin(new ClassPage{HasStudyTitle=true},false);
+            await At(2);await At(3);await At(7);await At(12);await At(13);
+            Check(state.Paused,"Ten seconds of static content pauses automatic timing");
+            await At(105);await At(119.9);
             Check(state.Sharing,"A static lesson remains awake before the deadline");
             await At(120);
             Check(state.Dozing,"Repeated captures of readable study material cannot reset desktop inactivity");
@@ -82,16 +84,19 @@ namespace WeiWen
             await At(2);app.ApplyAction(ActionId.Ask);await At(3);
             Check(state.Phase==Phase.Asking,"Can wake for another session and ask immediately");
             captured=page.Captured;
+            var pending=state.Active;
             await At(120);
-            Check(state.Dozing && state.Question==null && page.Captured==captured,"Unanswered bubble sleeps without sampling behind it");
+            Check(state.Dozing && state.Active==pending && app.Art.Air.View(pending)!=null && page.Captured==captured,"Unanswered bubble sleeps without sampling behind it");
 
             Begin(new ClassPage{Blank=true,HasStudyTitle=true},false);
-            await At(2);http.Delay=new TaskCompletionSource<bool>();
+            Check(state.CanAnswer(pending),"Same bubble is answerable after waking");
+            // Let the wake animation finish, then capture the first unobstructed page.
+            await At(1.3);await At(2.2);http.Delay=new TaskCompletionSource<bool>();
             app.ApplyAction(ActionId.Ask);await At(3);
             Check(app.BusyQuestion,"Cloud request pending at inactivity test");
             await At(120);
             http.Delay.SetResult(true);await Task.Delay(60);
-            Check(state.Dozing && !app.BusyQuestion && state.Question==null && app.WindowNotes.Frame==null,
+            Check(state.Dozing && !app.BusyQuestion && state.Bubbles.Single()==pending && app.WindowNotes.Frame==null,
                 "Automatic sleep cancels requests and ignores a late cloud answer");
 
             app.Close();
