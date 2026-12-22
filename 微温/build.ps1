@@ -33,7 +33,6 @@ if (!(Test-Path $ref)) {
     }
     $refs += "/resource:licenses\Jello-Physics.txt,Jello-Physics.License.txt"
 }
-$refs += '/resource:fonts\ZCOOLKuaiLe-Regular.ttf,Kuaile.ttf'
 $opts = @('/nologo','/nostdlib+','/noconfig','/target:exe','/langversion:latest','/platform:x64','/optimize+','/warn:4','/utf8output','/codepage:65001','/deterministic+','/unsafe+','/win32manifest:src\app.manifest',"/r:$winmd","/r:$managed") + $refs
 New-Item -ItemType Directory -Force -Path 'build' | Out-Null
 & $compiler @driver @opts /out:build\Checks.exe /main:WeiWen.Checks @files @testFiles

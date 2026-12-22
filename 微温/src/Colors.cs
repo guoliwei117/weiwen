@@ -18,23 +18,9 @@ namespace WeiWen
             C("80B9FE"), C("FF8872"), C("B493F8"), C("52D1B5")
         };
         public static readonly Color Text = C("302E46"), Hint=C("65637A"), Paper=C("FFFBFA");
-        public static readonly FontFamily Font = Kuaile();
-        static FontFamily Kuaile()
-        {
-            try
-            {
-                var dir=System.IO.Directory.CreateDirectory(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WeiWen","Fonts"));
-                var file=System.IO.Path.Combine(dir.FullName,"Kuaile.ttf");
-                using(var stream=typeof(Ink).Assembly.GetManifestResourceStream("Kuaile.ttf"))
-                {
-                    if(!System.IO.File.Exists(file)||new System.IO.FileInfo(file).Length!=stream.Length)
-                        using(var output=System.IO.File.Create(file))stream.CopyTo(output);
-                }
-                return new FontFamily(new Uri(dir.FullName+"/"),"./#ZCOOL KuaiLe, Microsoft YaHei UI, Segoe UI");
-            }
-            catch(Exception){return new FontFamily("Microsoft YaHei UI, Segoe UI");}
-        }
-        public static readonly FontFamily Latin = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        public const string PreferredFont="Alibaba PuHuiTi 3.0";
+        public static readonly FontFamily Font=new FontFamily(PreferredFont+", Microsoft YaHei UI, Microsoft YaHei, Segoe UI");
+        public static readonly FontFamily Latin=Font;
         static readonly Dictionary<string,Color> colors = new Dictionary<string,Color>(StringComparer.OrdinalIgnoreCase);
         public static Color C(string rgb)
         {

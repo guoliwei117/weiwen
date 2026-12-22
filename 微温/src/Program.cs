@@ -50,6 +50,11 @@ namespace WeiWen
             {
                 trayArt=System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
                 trayMenu=new Tray.ContextMenuStrip();
+                var menuFont=new System.Drawing.Font(Ink.PreferredFont+" 55 Regular",trayMenu.Font.Size);
+                if(menuFont.Name.StartsWith(Ink.PreferredFont,StringComparison.OrdinalIgnoreCase) ||
+                   menuFont.Name.StartsWith("阿里巴巴普惠体",StringComparison.Ordinal))
+                    trayMenu.Font=menuFont;
+                trayMenu.Disposed+=(s,e)=>menuFont.Dispose();
                 var fade=new Tray.Timer{Interval=15};
                 var elapsed=new System.Diagnostics.Stopwatch();
                 bool dismiss=false;

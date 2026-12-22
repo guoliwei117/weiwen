@@ -14,7 +14,7 @@ namespace WeiWen
 {
     internal sealed partial class SettingsPanel : StackPanel
     {
-        internal static readonly FontFamily SettingsFont=new FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI");
+        internal static readonly FontFamily SettingsFont=Ink.Font;
         readonly TextBox api=new TextBox();
         readonly ComboBox model=new ComboBox{IsEditable=true,IsTextSearchEnabled=false,StaysOpenOnEdit=true,MaxDropDownHeight=350,
             ItemsSource=OpenAiReader.Presets,VerticalContentAlignment=VerticalAlignment.Center,HorizontalContentAlignment=HorizontalAlignment.Stretch};

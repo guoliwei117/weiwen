@@ -157,7 +157,7 @@ internal sealed partial class Companion:Window {
         if(settings!=null)return;
         art.Menu=false;state.SetPause(true,Now);
         var box=new StackPanel{Spacing=12,Margin=new Thickness(24)};
-        var win=settings=new Window{Title="微温 · 设置",Width=390,SizeToContent=SizeToContent.Height,CanResize=false,Content=box,Topmost=true,WindowStartupLocation=WindowStartupLocation.CenterScreen};
+        var win=settings=new Window{FontFamily=Ink.Font,Title="微温 · 设置",Width=390,SizeToContent=SizeToContent.Height,CanResize=false,Content=box,Topmost=true,WindowStartupLocation=WindowStartupLocation.CenterScreen};
         box.Children.Add(new TextBlock{Text="微温   /   Mac 本机版",FontSize=22});
         void Option(string text,Action action,bool enabled=true){
             var b=new Button{Content=text,IsEnabled=enabled,HorizontalAlignment=Avalonia.Layout.HorizontalAlignment.Stretch};

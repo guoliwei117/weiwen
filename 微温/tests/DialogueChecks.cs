@@ -39,7 +39,10 @@ namespace WeiWen
             Render.Paint(550,520,1,art.Paint);
             Check(art.Air.Buttons.Any(x=>x.Id==ActionId.CancelResponse),"Processing offers cancellation");
             s.Respond(new ResponseLine("got","噢，看到答案能认出来，合上书就得自己把它想起来了。"),4.44);
-            Run(111,124);
+            // Paint the first response frame so the previous caption can fade out.
+            Run(111,112);
+            Render.Paint(550,520,1,art.Paint);
+            Run(112,124);
             System.IO.File.WriteAllBytes("build/response.png",Render.Png(Render.Paint(550,520,1,art.Paint)));
         }
         static void DialogueChecks()

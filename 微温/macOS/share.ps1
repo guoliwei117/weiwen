@@ -14,7 +14,7 @@ foreach($name in $names){
     $s="using System; namespace WeiWen {`n"+$s.Substring($s.IndexOf('    internal sealed class ResponseLine'),$s.IndexOf('    internal sealed partial class OpenAiReader')-$s.IndexOf('    internal sealed class ResponseLine'))+$s.Substring($s.IndexOf('    internal sealed partial class Session'),$s.IndexOf('    internal sealed partial class BuddyWindow')-$s.IndexOf('    internal sealed partial class Session'))+"}"
  }
  if($name -eq 'Colors'){
-    $s=$s.Substring(0,$s.IndexOf('        public static readonly FontFamily Font'))+'        public static readonly FontFamily Font=new FontFamily("avares://Weiwen/Fonts#ZCOOL KuaiLe");'+$s.Substring($s.IndexOf('        public static readonly FontFamily Latin'))
+    $s=$s.Replace('Microsoft YaHei UI, Microsoft YaHei, Segoe UI','PingFang SC, Microsoft YaHei UI, Arial')
     $s=$s.Replace('StartLineCap=PenLineCap.Round, EndLineCap','LineCap').Replace('size,B(color),dpi','size,B(color)').Replace('p.BeginFigure(new Point(-5.5,-1),false,false)','p.BeginFigure(new Point(-5.5,-1),false)').Replace('p.BezierTo','p.CubicBezierTo').Replace('new Point(5.5,-1),true,true);','new Point(5.5,-1));p.EndFigure(false);')
  }
  $s=$s -replace 'using System.Windows[^;]*;',''
@@ -39,3 +39,5 @@ foreach($name in $names){
  if($name -eq 'StageArt'){$s=$s.Replace('if(State.Dozing)'+[char]10+'            {','if(State.Dozing && !Menu)'+[char]10+'            {')}
  Set-Content "obj/shared/$name.cs" -Value $s -Encoding utf8
 }
+
+

@@ -12,6 +12,6 @@
     <PackageReference Include="Avalonia.Desktop" Version="11.3.9" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.9" />
     <Compile Include="*.cs;obj/shared/*.cs" />
-    <AvaloniaResource Include="../fonts/*.ttf" Link="Fonts/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
+
