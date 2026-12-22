@@ -16,6 +16,33 @@ namespace WeiWen
         public ActionId Id;
         public Target(Rect box,ActionId id){Box=box;Id=id;}
     }
+    // Keep outgoing content through rapid changes. Only the current layer accepts input.
+    internal sealed class Crossfade<T> where T:class
+    {
+        readonly Dictionary<T,double> levels=new Dictionary<T,double>();
+        double last;
+        T current;
+        public void Paint(DrawingContext d,double now,T next,Action<T,bool> draw,bool initialVisible=false)
+        {
+            double step=Sat((now-last)/.16);
+            last=now;
+            foreach(var key in levels.Keys.ToArray())
+            {
+                double amount=Sat(levels[key]+(key.Equals(current)?step:-step));
+                if(amount==0&&!key.Equals(next))levels.Remove(key);
+                else levels[key]=amount;
+            }
+            if(next!=null&&!levels.ContainsKey(next))levels.Add(next,initialVisible&&current==null?1:0);
+            current=next;
+            foreach(var pair in levels)
+            {
+                if(pair.Value<=0)continue;
+                d.PushOpacity(Smooth(pair.Value));
+                draw(pair.Key,pair.Key.Equals(current)&&pair.Value>=.55);
+                d.Pop();
+            }
+        }
+    }
     internal sealed partial class BubbleArt
     {
         public readonly List<Target> Buttons=new List<Target>();
@@ -70,6 +97,18 @@ namespace WeiWen
             return lines.ToArray();
         }
         public static int Rows(Question q)=>Lines(q.Text,15).Length;
+        readonly Crossfade<Tuple<string,bool,Color>> status=new Crossfade<Tuple<string,bool,Color>>();
+        public void Status(DrawingContext d,double x,double y,string text,bool sleeping,Color dot,double opacity,bool enabled)
+        {
+            status.Paint(d,Time,text==null?null:Tuple.Create(text,sleeping,dot),(item,active)=>{
+                if(opacity<=0)return;
+                int before=Buttons.Count;
+                d.PushOpacity(opacity);
+                Pill(d,x,y,item.Item1,item.Item2?ActionId.Settings:ActionId.Open,item.Item3,!item.Item2);
+                d.Pop();
+                if(!active||!enabled||opacity<.6)Buttons.RemoveRange(before,Buttons.Count-before);
+            });
+        }
         public void Pill(DrawingContext d,double x,double y,string msg,ActionId id,Color dot,bool stop=false)
         {
             var f=Label(msg,12.1,Text,false,Dpi);

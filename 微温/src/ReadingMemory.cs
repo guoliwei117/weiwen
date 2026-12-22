@@ -59,14 +59,32 @@ namespace WeiWen
         {
             public double At;public string Words;public bool Caption;
         }
+        const double WindowSeconds=20*60;
         readonly List<Line> recent=new List<Line>();
-        LessonImages images=new LessonImages();
-        public LessonImages TakeImages(bool include)
+        internal const double VisualSeconds=180;
+        readonly LessonImages images=new LessonImages();
+        public void ExpireImages(double now)
         {
-            var result=images;
-            images=new LessonImages();
-            if(!include)result.Dispose();
-            else if(result.Items.Count==0 && Frame!=null)result.Add(Frame,LastAt,1);
+            double cutoff=now-VisualSeconds;
+            images.ExpireBefore(cutoff);
+            if(Frame!=null && LastAt>=0 && LastAt<cutoff)
+            {
+                Array.Clear(Frame.Png,0,Frame.Png.Length);
+                LastAt=-100;
+            }
+        }
+        // UI thread owns the rolling cache. Only independent copies go to HTTP workers.
+        public LessonImages RequestImages(bool include,double end,double segmentStart,bool asking)
+        {
+            ExpireImages(end);
+            if(!include || Hidden)return new LessonImages();
+            double from=asking?end-VisualSeconds:Math.Max(segmentStart,end-VisualSeconds);
+            var result=images.CopyRange(from,end,segmentStart);
+            // Static slides may have only an older identical keyframe. Include a fresh
+            // sample so the model can distinguish the current screen from past slides.
+            if(Frame!=null && LastAt>=0 && LastAt>=from && LastAt<=end &&
+                (result.Items.Count==0 || result.Items.Last().At<segmentStart))
+                result.Add(Frame,LastAt,1);
             return result;
         }
         public Snapshot Frame {get;private set;}
@@ -115,17 +133,40 @@ namespace WeiWen
         public bool EmptyResponse {get;private set;}
         public bool Hidden {get;private set;}
         public bool SeenMotion(double now)=>Shifts>=2 && now-LastChange<12;
+        // Local OCR can only confirm explicit explanations. Never infer user confusion from a pause.
+        string pendingCause="",pendingEffect="";
+        public bool Curious=>pendingCause.Length>0;
+        public bool FollowLocal(string material)
+        {
+            if(Hidden || string.IsNullOrWhiteSpace(material))return false;
+            if(Curious && (material.Contains(pendingCause) || material.Contains(pendingEffect)) &&
+                Regex.IsMatch(material,"原因是|这是因为|也就是说|具体来说|这是由于"))
+            {
+                resolvedCause=pendingCause;pendingCause=pendingEffect="";
+                return true;
+            }
+            if(Curious && !material.Contains(pendingCause) && !material.Contains(pendingEffect))
+                pendingCause=pendingEffect="";
+            var link=Prompts.CauseLink(material.Replace('\n',' '));
+            if(link.Success && link.Groups[1].Value!=resolvedCause)
+            {
+                pendingCause=link.Groups[1].Value;pendingEffect=link.Groups[2].Value;
+            }
+            return false;
+        }
+        string resolvedCause="";
         public void FinishTurn()
         {
             // Keep a difference signature and the page counters. A new turn needs fresh OCR.
-            images.Dispose();
+            pendingCause=pendingEffect="";
+            // Keep earlier keyframes for the next question, even across turns.
             if(Frame!=null)Array.Clear(Frame.Png,0,Frame.Png.Length);
             LastAt=-100;
         }
         public void Clear()
         {
             Frame?.Discard();
-            images.Dispose();Frame=null;Current=Reading.Empty;recent.Clear();Samples=Asked=Shifts=0;
+            images.Dispose();Frame=null;pendingCause=pendingEffect=resolvedCause="";Current=Reading.Empty;recent.Clear();Samples=Asked=Shifts=0;
             passages.Clear();advanced=false;progressAt=double.NegativeInfinity;
             LastAt=LastChange=LastBoundary=-100;EmptyResponse=false;Hidden=false;
         }
@@ -136,6 +177,7 @@ namespace WeiWen
                 frame.Discard();Clear();Hidden=true;
                 return;
             }
+            ExpireImages(now);
             Hidden=false;
             double change=Frame==null?0:Snapshot.Difference(Frame.Pattern,frame.Pattern);
             bool newWords=notes.Captions.Length>=5 && notes.Captions!=Current.Captions;
@@ -154,12 +196,12 @@ namespace WeiWen
             }
             if(Frame!=null && (change>.34 || (newWords || notes.Page!=Current.Page) &&
                 (change>.26 || Conclusion.IsMatch(notes.Captions+"\n"+notes.Page))))LastBoundary=now;
-            if(Frame==null || newWords || notes.Page!=Current.Page || change>.004 ||
+            if(Frame==null || LastAt<0 || images.Items.Count==0 || newWords || notes.Page!=Current.Page || change>.004 ||
                 (frame.Png.Length>0 && !frame.Png.SequenceEqual(Frame.Png)))
                 images.Add(frame,now,Math.Max(change,newWords?.35:0));
             Frame?.Discard();Frame=frame;Current=notes;
             Samples++; LastAt=now;
-            recent.RemoveAll(x=>now-x.At>360);
+            recent.RemoveAll(x=>now-x.At>WindowSeconds);
             string topic=Prompts.Concept(notes.Page);
             var subtitles=notes.Captions.Split('\n');
             var passage=new List<string>();
@@ -186,26 +228,26 @@ namespace WeiWen
         public void Result(bool found){advanced=false;if(found)Asked++;else EmptyResponse=true;}
         public string Notes(double now,double since=double.NegativeInfinity)
         {
-            var keep=recent.Where(x=>now-x.At<=360 && x.At>=since).OrderBy(x=>x.At).Select(x=>x.Words).ToList();
+            var keep=recent.Where(x=>now-x.At<=WindowSeconds && x.At>=since).OrderBy(x=>x.At).Select(x=>x.Words).ToList();
             var full=string.Join("\n",keep);
             if(!SeenMotion(now)&&Current.Page.Length>full.Length)full=Current.Page;
-            return Lesson.Excerpt(full,12000);
+            return Lesson.Excerpt(full,24000);
         }
-        public Question AskLocal(double now,Kind kind,int turn)
+        public Question AskLocal(double now,Kind kind,int turn,Func<string,bool> asked=null)
         {
-            string notes=Notes(now);
+            string notes=Notes(now,now-90);
             if(SeenMotion(now))
             {
                 // In video, a persistent channel name or player title is not evidence for a concept.
-                var spoken=string.Join("\n",recent.Where(x=>x.Caption&&now-x.At<=360).Select(x=>x.Words));
+                var spoken=string.Join("\n",recent.Where(x=>x.Caption&&now-x.At<=90).OrderBy(x=>x.At).Select(x=>x.Words));
                 if(spoken.Length>5 && Prompts.Concept(spoken)!=null)
                 {
-                    var focused=Prompts.FromText(spoken,kind,turn);
+                    var focused=Prompts.Select(spoken,turn,asked,resolvedCause);
                     if(focused!=null)return focused;
                 }
-                return Prompts.FromText(notes,kind,turn);
+                return Prompts.Select(notes,turn,asked,resolvedCause);
             }
-            return Prompts.FromText(Current.Page.Length>6?Current.Page:notes,kind,turn);
+            return Prompts.Select(Current.Page.Length>6?Current.Page:notes,turn,asked,resolvedCause);
         }
     }
 }

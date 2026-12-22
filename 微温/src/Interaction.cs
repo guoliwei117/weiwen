@@ -131,7 +131,7 @@ namespace WeiWen
         }
         public void Begin(Mode m,double t)
         {
-            ResetLesson(Dozing); Mode=m; NextKind=Kind.Cause;
+            ResetLesson(Dozing); Mode=m; NextKind=m==Mode.Demo?Kind.Cause:Kind.Retell;
             NewPage(t,true);
         }
         void NewPage(double t, bool first)
@@ -210,7 +210,7 @@ namespace WeiWen
         {
             if(generation!=Generation || Phase!=Phase.Thinking || q==null || Full) return false;
             AddBubble(q,t,topic);
-            Turn++;NextKind=(Kind)(((int)q.Kind+1)%4);
+            Turn++;NextKind=Mode==Mode.Demo?(Kind)(((int)q.Kind+1)%4):q.Kind;
             Heat=1; Change(Phase.Asking,t); return true;
         }
         public void ResumeStudy(double t){if(Phase==Phase.Asking && !Full)NewPage(t,false);}

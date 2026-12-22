@@ -10,13 +10,13 @@ namespace WeiWen
         static readonly string[][] Samples = {
             new [] {
                 "我还是有点绕，什么叫「解释深度错觉」呀？",
-                "明明读的时候都懂了，为什么一开口解释就卡住了？",
+                "我读着明明很熟，怎么一合上书就解释不出来了？",
                 "如果只让我选出正确答案，我还能发现自己哪里没懂吗？",
                 "我好像也有这种错觉。你有过一讲才发现没懂的经历吗？"
             },
             new [] {
                 "对照组这三个字我认识，能换个说法讲给我听吗？",
-                "我没跟上，为什么做这个实验还得有个对照组呀？",
+                "只看这盆花长高了，还不能知道是光照帮的忙吗？",
                 "如果两组除了光照，连温度也不一样，会怎么样呀？",
                 "要是拿养花做例子，哪一盆算对照组呀？"
             }
@@ -76,6 +76,29 @@ namespace WeiWen
             }
             return choices.OrderByDescending(v=>v.Value).Select(v=>v.Key).FirstOrDefault();
         }
+        internal static Match CauseLink(string clean)=>Regex.Match(clean,@"(?:^|[。；， ])(?:因为|由于)?([^，。？！；, ]{3,12})(?:，?所以|，?因而|，?因此|会导致|使得|导致|会让)([^，。？！；, ]{2,12})(?:[，。？！；, ]|$)");
+        static readonly Regex Hollow=new Regex(@"背后的(道理|原理)|为什么会起作用|为什么呀[？?]|请(说明|分析|简述|解释)|有何(影响|意义)|为什么会产生这样的影响|请你回答");
+        public static int Quality(Question q,string evidence)
+        {
+            if(q==null || q.Text.Length>42 || Hollow.IsMatch(q.Text) || Bad.IsMatch(q.Text))return 0;
+            int score=1;
+            if(Regex.IsMatch(q.Text,"我|咱|可是|还不|怎么就|难道|那不|不是|可刚才|明明"))score+=3;
+            if(q.Text.Length>=12 && q.Text.Length<=32)score++;
+            for(int i=0;i+2<q.Text.Length;i++)
+                if(evidence.Contains(q.Text.Substring(i,3))){score+=3;break;}
+            return score;
+        }
+        public static Question Select(string input,int turn,Func<string,bool> asked=null,string resolvedCause="")
+        {
+            if(string.IsNullOrWhiteSpace(input) || Bad.IsMatch(input))return null;
+            var kinds=new List<Kind>{Kind.Cause,Kind.Retell,Kind.Example};
+            if(resolvedCause.Length>0 && input.Contains(resolvedCause))kinds.Remove(Kind.Cause);
+            if(Regex.IsMatch(input,"如果|假如|只有|当.{2,12}时|解释深度错觉"))kinds.Add(Kind.WhatIf);
+            return kinds.Select(k=>FromText(input,k,turn)).Where(q=>q!=null && Quality(q,input)>0 && !(asked?.Invoke(q.Text)??false))
+                .OrderByDescending(q=>Quality(q,input)+(q.Kind==Kind.Cause?12:q.Kind==Kind.WhatIf?8:
+                    q.Kind==Kind.Example && Regex.IsMatch(input,"定义为|是指|意味着")?3:0)).FirstOrDefault();
+        }
+
         internal static Question FromText(string input, Kind kind, int turn)
         {
             if(string.IsNullOrWhiteSpace(input)) return null;
@@ -90,9 +113,11 @@ namespace WeiWen
             }
             if(kind==Kind.Cause)
             {
-                Match link=Regex.Match(clean,@"(?:^|[。；，])(?:因为|由于)?([^，。？！；, ]{3,12})(?:，?所以|，?因而|，?因此|会导致|使得|导致|会让)([^，。？！；, ]{2,12})(?:[，。？！；, ]|$)");
-                if(link.Success)
-                    return new Question(kind,"我没跟上，为什么"+link.Groups[1].Value+"会让"+Regex.Replace(link.Groups[2].Value,@"^(会|就会|就)","")+"呢？");
+                var link=CauseLink(clean);
+                if(!link.Success)return null;
+                string a=link.Groups[1].Value,b=Regex.Replace(link.Groups[2].Value,@"^(就会|会|就)","");
+                if(a.Contains("按钮") && Regex.IsMatch(a,"都|多|全部") && b.Contains("难找"))return new Question(kind,"按钮都摆出来了，我不是应该更好找吗？");
+                return new Question(kind,"从「"+a+"」到「"+b+"」，我漏了哪一步？");
             }
             if(kind==Kind.WhatIf)
             {
@@ -104,13 +129,13 @@ namespace WeiWen
                 string subject="「"+term+"」";
                 string[] one = {
                     "我还没读懂，"+subject+"换成你的话怎么说呀？",
-                    "我记住了"+subject+"这个词，它背后的道理是什么呀？",
+                    null,
                     "说到"+subject+"，换个什么条件，结果就会不一样呀？",
                     "你能给我讲个生活里和"+subject+"有关的例子吗？"
                 };
                 string[] two = {
                     "刚才那个"+subject+"，你会怎么讲给第一次听的人呀？",
-                    "我漏听了一步，"+subject+"为什么会起作用呀？",
+                    null,
                     "我有点好奇，什么情况下就不能用"+subject+"来解释了？",
                     "要是在我们身边找，哪件事能帮我理解"+subject+"呀？"
                 };
@@ -121,7 +146,7 @@ namespace WeiWen
             if(fragment==null) return null;
             string[] follow={
                 "「"+fragment+"」这句我没懂，能换个说法吗？",
-                "读到「"+fragment+"」我有点卡，为什么呀？",
+                null,
                 "「"+fragment+"」在什么情况下会不一样呀？",
                 "「"+fragment+"」这句，能用个例子讲给我听吗？"
             };

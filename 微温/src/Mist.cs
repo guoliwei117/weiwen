@@ -130,7 +130,10 @@ namespace WeiWen
             if(approach<0)velocity-=2*approach*axis;
             Destination+=axis*(spacing-distance);
         }
-        public double Expanded{get;private set;}
+        double visualExpansion;
+        bool sleeping;
+        // End interaction immediately, while the cloud folds back into a drop.
+        public double Expanded=>sleeping?0:visualExpansion;
         public double Emergence{get;private set;}
         public bool Focused{get;private set;}
         readonly Thermal.QuestionDrop drop=new Thermal.QuestionDrop();
@@ -141,14 +144,14 @@ namespace WeiWen
         public double ManualUntil;
         double direction;
         int type;
-        public void Reset(){born=double.NaN;Focused=false;Expanded=Emergence=drift=voice=0;}
+        public void Reset(){born=double.NaN;Focused=false;visualExpansion=Emergence=drift=voice=0;}
         public void Update(Point tip,Point anchor,Rect work,Question q,Phase phase,double time,double birthday,bool hover,bool keepOpen,
             Point? berth=null,Point? joinAt=null,bool background=false)
         {
             bool first=birthday!=born;
             if(birthday!=born)
             {
-                born=birthday;source=tip;drift=Expanded=voice=0;lastTime=lastDraw=birthday;lastInside=-100;
+                born=birthday;source=tip;drift=visualExpansion=voice=0;lastTime=lastDraw=birthday;lastInside=-100;
                 direction=anchor.X>work.X+work.Width*.5?-1:1;
                 joined=joinAt.HasValue;grouped=berth.HasValue;
                 if(joined)drift=2;
@@ -158,25 +161,26 @@ namespace WeiWen
             double dt=Math.Min(.16,elapsed);
             double age=Math.Max(0,time-born);
             Emergence=joined?1:Smooth(age/.86);
-            if(phase==Phase.Sleeping || phase==Phase.Stirring)
+            sleeping=phase==Phase.Sleeping || phase==Phase.Stirring;
+            if(sleeping)
             {
                 hover=keepOpen=Manual=false;
-                Expanded=0;lastInside=-100;
+                lastInside=-100;
             }
             if(background)lastInside=-100;
             if((hover&&(joined||age>=1.03))||phase==Phase.Listening||keepOpen)lastInside=time;
             Focused=phase==Phase.Listening||phase==Phase.Dissolving||time-lastInside<.42;
             if(phase!=Phase.Dissolving)
-                Expanded=Lerp(Expanded,Focused?1:0,1-Math.Exp(-(Focused?11:8.5)*dt));
-            if(!Focused && Expanded<=.12)drift+=elapsed;
-            if(Focused || Expanded>.12)
+                visualExpansion=Lerp(visualExpansion,Focused?1:0,1-Math.Exp(-(Focused?11:sleeping?32:8.5)*dt));
+            if(!Focused && visualExpansion<=.12)drift+=elapsed;
+            if(Focused || visualExpansion>.12)
             {
                 // Expand inward near screen edges, keeping the original pointer inside.
                 var bounds=work;
                 double hx=Math.Min(220,bounds.Width*.5),hy=Math.Min(120+15*Math.Max(0,BubbleArt.Rows(q)-2),bounds.Height*.5);
                 var safe=new Point(Math.Max(bounds.Left+hx,Math.Min(bounds.Right-hx,rest.X)),
                     Math.Max(bounds.Top+hy,Math.Min(bounds.Bottom-hy,rest.Y)));
-                Position=rest+(safe-rest)*Smooth(Expanded);
+                Position=rest+(safe-rest)*Smooth(visualExpansion);
                 return;
             }
             if(drift<.31)source=tip;
@@ -248,15 +252,17 @@ namespace WeiWen
             return Sq((pt.X-Position.X)/(b.Width*.433))+Sq((pt.Y-Position.Y)/(b.Height*.431))<1;
         }
 
+        readonly Crossfade<Tuple<string,string,bool,bool,bool,ResponseLine>> captions=new Crossfade<Tuple<string,string,bool,bool,bool,ResponseLine>>();
+        double extraHeight;
         public void Draw(DrawingContext d,Question q,Phase phase,double t,double age,Point tip,BubbleArt ui,double petScale=1,bool front=true,ResponseLine reply=null,bool follow=false)
         {
             if(outside<1){DrawBreath(d,(int)q.Kind,t);return;}
             bool listen=phase==Phase.Listening;
-            bool reacting=phase==Phase.Responding;
+            bool reacting=phase==Phase.Responding || phase==Phase.Dissolving && reply!=null;
             double vanish=phase==Phase.Dissolving?Sat(age/.92):0;
             int k=(int)q.Kind;
             double x=Position.X,y=Position.Y;
-            double cloud=Smooth(Expanded);
+            double cloud=Smooth(visualExpansion);
             double dt=Math.Max(0,t-lastDraw);lastDraw=t;
             voice=Lerp(voice,listen&&ui.MicOn?Sat(ui.Level):0,1-Math.Exp(-dt*9));
             // The neck pulls thin, releases and the compressed volume springs back.
@@ -270,56 +276,65 @@ namespace WeiWen
             double puff=1+.06*voice+.15*Smooth(vanish*2.4);
             double rx=Lerp(size*(1-strain),188,open)*puff;
             var lines=cloud>0?BubbleArt.Lines(reacting?(reply?.Text??"让我想一想…"):q.Text,15):null;
-            double ry=Lerp(size*(1+strain),94+Math.Max(0,(lines?.Length??2)-2)*13,cloud)*puff;
+            extraHeight=Lerp(extraHeight,Math.Max(0,(lines?.Length??2)-2)*13,1-Math.Exp(-dt*17));
+            double ry=Lerp(size*(1+strain),94+extraHeight,cloud)*puff;
             d.PushOpacity(1-Smooth(vanish*1.65));
             if(vanish<.61)
             {
                 var at=Position+new Vector(direction*2.8,-4)*(scale-1);
                 drop.Draw(d,k,at,tip,t,rx,ry,neck,cloud,spring);
             }
-            if(cloud>.62 && front && !(phase==Phase.Dissolving && reply!=null))
+            if(cloud>.62)
             {
                 d.PushOpacity(Smooth((cloud-.62)/.38)*(1-Smooth(vanish*4)));
-                double top=y-(lines.Length-1)*13-2;
-                Center(d,reacting?(reply?.Label??"微温"):follow?"我还想问问":joined?"一起想想  ·  "+q.Label:q.Label,x,top-31,12.8,Dark[k],true,ui.Dpi);
-                for(int i=0;i<lines.Length;i++) Center(d,lines[i],x,top+i*26,17.4,Text,false,ui.Dpi);
-                double baseY=top+26*(lines.Length-1)+32;
-                if(reacting)
-                {
-                    Center(d,reply==null?"正在转写和思考":reply.Kind=="retry"?"稍后可重说或点「我说完了」":reply.Kind=="unsure"?"这颗气泡先留着":"",x,baseY,12,Hint,false,ui.Dpi);
-                }
-                else if(listen&&ui.MicOn)
-                {
-                    for(int i=0;i<11;i++)
+                string heading=reacting?(reply?.Label??"微温"):follow?"我还想问问":joined?"一起想想  ·  "+q.Label:q.Label;
+                var content=Tuple.Create(heading,reacting?(reply?.Text??"让我想一想…"):q.Text,listen,reacting,ui.ShowManual,reply);
+                captions.Paint(d,t,content,(item,active)=>{
+                    active=active && front && !sleeping && !ui.InFlight && vanish==0 && cloud>.8;
+                    bool recording=item.Item3,answering=item.Item4,manual=item.Item5;
+                    var response=item.Item6;
+                    var rows=item.Equals(content)?lines:BubbleArt.Lines(item.Item2,15);
+                    double top=y-(rows.Length-1)*13-2;
+                    Center(d,item.Item1,x,top-31,12.8,Dark[k],true,ui.Dpi);
+                    for(int i=0;i<rows.Length;i++) Center(d,rows[i],x,top+i*26,17.4,Text,false,ui.Dpi);
+                    double baseY=top+26*(rows.Length-1)+32;
+                    if(answering)
                     {
-                        double m=1.55+ui.Level*8*(.27+.73*Math.Abs(Math.Sin(t*16+.63*i)));
-                        Line(d,Stroke(Dark[k],2.56),x-78+i*4,baseY-m,x-78+i*4,baseY+m);
+                        Center(d,response==null?"正在转写和思考":response.Kind=="retry"?"稍后可重说或点「我说完了」":response.Kind=="unsure"?"这颗气泡先留着":"",x,baseY,12,Hint,false,ui.Dpi);
                     }
-                    Center(d,ui.CloudVoice?"松手后上传录音":ui.Heard?"我在听，松手就好":"在听呢…",x+31,baseY,12.7,Dark[k],true,ui.Dpi);
-                }
-                else if(listen)Center(d,"麦克风不可用，松手可确认",x,baseY,12,Dark[k],true,ui.Dpi);
-                else if(ui.ShowManual)
-                {
-                    Center(d,"再按住说",x-46,baseY,12.6,Hint,false,ui.Dpi);
-                    Center(d,"我说完了",x+42,baseY,12.8,Dark[k],true,ui.Dpi);
-                    ui.Buttons.Add(new Target(new Rect(x+3,baseY-16,88,32),ActionId.Silent));
-                }
-                else
-                {
-                    Microphone(d,x-(ui.CloudVoice?78:46),baseY,Dark[k],.84);
-                    Center(d,ui.CloudVoice?"按住说 · 松手上传录音":"按住和我说",x+8,baseY,13,Dark[k],true,ui.Dpi);
-                }
-                if(reacting && reply==null)
-                {
-                    Center(d,"取消",x+114,top-29,12,Hint,false,ui.Dpi);
-                    ui.Buttons.Add(new Target(new Rect(x+92,top-42,44,26),ActionId.CancelResponse));
-                }
-                if(!listen && !reacting && vanish==0)
-                {
-                    double cx=x+114, cy=top-29;
-                    Center(d,"稍后",cx,cy,11.6,Hint,false,ui.Dpi);
-                    ui.Buttons.Add(new Target(new Rect(cx-22,cy-13,44,26),ActionId.Skip));
-                }
+                    else if(recording&&ui.MicOn)
+                    {
+                        for(int i=0;i<11;i++)
+                        {
+                            double m=1.55+ui.Level*8*(.27+.73*Math.Abs(Math.Sin(t*16+.63*i)));
+                            Line(d,Stroke(Dark[k],2.56),x-78+i*4,baseY-m,x-78+i*4,baseY+m);
+                        }
+                        Center(d,ui.CloudVoice?"松手后上传录音":ui.Heard?"我在听，松手就好":"在听呢…",x+31,baseY,12.7,Dark[k],true,ui.Dpi);
+                    }
+                    else if(recording)Center(d,"麦克风不可用，松手可确认",x,baseY,12,Dark[k],true,ui.Dpi);
+                    else if(manual)
+                    {
+                        Center(d,"再按住说",x-46,baseY,12.6,Hint,false,ui.Dpi);
+                        Center(d,"我说完了",x+42,baseY,12.8,Dark[k],true,ui.Dpi);
+                        if(active)ui.Buttons.Add(new Target(new Rect(x+3,baseY-16,88,32),ActionId.Silent));
+                    }
+                    else
+                    {
+                        Microphone(d,x-(ui.CloudVoice?78:46),baseY,Dark[k],.84);
+                        Center(d,ui.CloudVoice?"按住说 · 松手上传录音":"按住和我说",x+8,baseY,13,Dark[k],true,ui.Dpi);
+                    }
+                    if(answering && response==null)
+                    {
+                        Center(d,"取消",x+114,top-29,12,Hint,false,ui.Dpi);
+                        if(active)ui.Buttons.Add(new Target(new Rect(x+92,top-42,44,26),ActionId.CancelResponse));
+                    }
+                    if(!recording && !answering && vanish==0)
+                    {
+                        double cx=x+114, cy=top-29;
+                        Center(d,"稍后",cx,cy,11.6,Hint,false,ui.Dpi);
+                        if(active)ui.Buttons.Add(new Target(new Rect(cx-22,cy-13,44,26),ActionId.Skip));
+                    }
+                },true);
                 d.Pop();
             }
             d.Pop();

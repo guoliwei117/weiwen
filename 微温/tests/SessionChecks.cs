@@ -170,6 +170,8 @@ namespace WeiWen
             Check(s.Phase==Phase.Asking && transport.Calls==4 && transport.Body.Contains("熟悉不代表理解") && transport.Body.Contains("解释深度错觉") &&
                 transport.Body.Contains(op.Model) && transport.Body.Split(new[]{"data:image/png;base64"},StringSplitOptions.None).Length>2,
                 "Three semantic checks then a question with the configured model and changing slides");
+            Check(transport.Body.Contains("回看帧，距本次唤醒") && transport.Body.Contains("当前帧，距本次唤醒"),
+                "Scheduled real OCR question has rolling visual history across three observation requests");
             var old=page.Last;
             DismissAndSleep();await Step(11);
             Check(old.Png.Length>0&&old.Png.All(v=>v==0)&&app.WindowNotes.Frame==null&&app.LessonCount==0&&app.SavedCount==1&&transport.Calls==4,"Sleep clears frames and keeps compact notes");

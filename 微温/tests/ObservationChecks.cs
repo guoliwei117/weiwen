@@ -10,6 +10,56 @@ namespace WeiWen
 {
     internal static partial class Checks
     {
+        static void RollingChecks()
+        {
+            var memory=new ReadingMemory();
+            using(var image=new Bitmap(80,60))
+            {
+                void Slide(int at,int color)
+                {
+                    using(var g=Graphics.FromImage(image))g.Clear(Color.FromArgb(color,60,100));
+                    memory.Add(Snapshot.FromBitmap(image),new Reading("课件内容第"+color+"页"),at);
+                }
+                Slide(0,10);Slide(45,20);
+                using(var observed=memory.RequestImages(true,50,0,false))
+                    Check(observed.Items.Count==2,"Observe the first segment");
+                Slide(100,30);
+                using(var observed=memory.RequestImages(true,101,50,false))
+                    Check(observed.Items.Single().At==100,"Observation only uploads its own segment");
+                Slide(180,40);
+                using(var question=memory.RequestImages(true,180,101,true))
+                {
+                    var prompt=OpenAiReader.Build(question,Kind.Cause,"","fixture","",true,0);
+                    Check(question.Items.Select(f=>f.At).SequenceEqual(new double[]{0,45,100,180}) &&
+                        prompt.Contains("回看帧，距本次唤醒 0.00") && prompt.Contains("当前帧，距本次唤醒 180.00"),
+                        "Question includes the exact 180s boundary and labels prior and current images");
+                    memory.FinishTurn();
+                    Slide(181,50);
+                    using(var next=memory.RequestImages(true,181,180,true))
+                        Check(next.Items.Select(f=>f.At).SequenceEqual(new double[]{45,100,180,181}) &&
+                            next.Items.All(f=>f.Bytes[0]==137) && question.Items.First().Bytes[0]==137,
+                            "Rolling window crosses turns and eviction cannot erase an in-flight request");
+                }
+                using(var text=memory.RequestImages(false,182,180,true))
+                    Check(text.Items.Count==0,"Text-only request excludes cached frames");
+                Slide(200,50);
+                using(var still=memory.RequestImages(true,200,190,true))
+                    Check(still.Items.Last().At==200 && still.Items.Count>1,"Static slide supplies a fresh current sample");
+                using(var live=memory.RequestImages(true,201,190,true))
+                {
+                    memory.Clear();
+                    using(var blank=memory.RequestImages(true,201,190,true))
+                        Check(blank.Items.Count==0 && live.Items[0].Bytes[0]==137,"Clearing the surface isolates the next request");
+                }
+                Slide(210,90);
+                var png=memory.Frame.Png;
+                memory.ExpireImages(391);
+                using(var empty=memory.RequestImages(true,391,390,true))
+                    Check(empty.Items.Count==0 && png.All(v=>v==0),"Pause expires both cached and static frames in real time");
+                memory.Clear();
+            }
+        }
+
         static async Task ObserveChecks()
         {
             var options=new Preferences();
@@ -52,7 +102,7 @@ namespace WeiWen
             for(int i=0;i<180;i++)history.Remember(i*60,"知识点"+i+" ",new string('学',220),"");
             string context=history.Context();
             Check(history.Count==180 && context.Contains("知识点0 ") && context.Contains("知识点90 ") &&
-                context.Contains("知识点179 ") && context.Length<18000,"Three-hour lesson retains the opening, middle and latest notes in a bounded prompt");
+                context.Contains("知识点179 ") && context.Length>18000 && context.Length<55000,"Three-hour lesson retains the opening, middle and latest notes in a bounded prompt");
             history.Clear();
             Check(!history.Context().Contains("知识点") && history.Count==0,"Lesson archive cleared");
 
@@ -64,7 +114,7 @@ namespace WeiWen
                     using(var g=Graphics.FromImage(image))g.Clear(Color.FromArgb(5+i*7,50,50));
                     window.Add(Snapshot.FromBitmap(image),new Reading("第"+i+"讲 教程内容"),i*5);
                 }
-                using(var frames=window.TakeImages(true))
+                using(var frames=window.RequestImages(true,146,0,false))
                 {
                     var json=OpenAiReader.Build(frames,Kind.Cause,"","gpt-6.2-sol",window.Notes(146),false,0);
                     Check(frames.Items.Count==30 && json.Split(new[]{"data:image/png"},StringSplitOptions.None).Length==31 &&
@@ -83,7 +133,7 @@ namespace WeiWen
                 batch.Dispose();pending.Discard();
                 window.Add(Snapshot.FromBitmap(image),new Reading("物理学公开课"),147);
                 window.Add(Snapshot.FromBitmap(image),new Reading("验证码 129651"),148);
-                using(var frames=window.TakeImages(true))
+                using(var frames=window.RequestImages(true,148,0,true))
                     Check(window.Hidden && window.Frame==null && frames.Items.Count==0 && window.Notes(148)=="",
                         "A sensitive frame purges the entire pending image and text batch");
             }

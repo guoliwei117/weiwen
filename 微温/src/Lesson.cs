@@ -12,7 +12,9 @@ namespace WeiWen
         public bool CanInterrupt(double seconds)=>Learning && Question!=null && seconds>=Session.EarliestOpportunity &&
             (Timing=="boundary" || Timing=="review" && seconds>=Session.ReviewTarget);
         public string Topic="",Summary="";
-        public Question Question;
+        public Question Question,Alternative;
+        public string Stage="",Understanding="",Gap="",Disposition="";
+        public bool Structured=>Disposition.Length>0;
         public MergeSuggestion Merge;
     }
 
@@ -28,6 +30,28 @@ namespace WeiWen
             public void Erase()=>Array.Clear(Bytes,0,Bytes.Length);
         }
         internal readonly List<Image> Items=new List<Image>();
+        public double SegmentStart=double.NegativeInfinity;
+        public void ExpireBefore(double cutoff)
+        {
+            while(Items.Count>0 && Items[0].At<cutoff)
+            {
+                used-=Items[0].Weight;
+                Items[0].Erase();
+                Items.RemoveAt(0);
+            }
+        }
+        public LessonImages CopyRange(double from,double end,double segmentStart)
+        {
+            var copy=new LessonImages{SegmentStart=segmentStart};
+            foreach(var item in Items)
+            {
+                if(item.At<from || item.At>end)continue;
+                copy.Items.Add(new Image{At=item.At,Novelty=item.Novelty,Weight=item.Weight,
+                    Bytes=(byte[])item.Bytes.Clone()});
+                copy.used+=item.Weight;
+            }
+            return copy;
+        }
         const int Budget=6*1024*1024;
         int used;
         public void Add(Snapshot snapshot,double at,double novelty)
@@ -64,24 +88,62 @@ namespace WeiWen
     // A bounded prompt carries the opening, the course progression and recent details.
     internal sealed class Lesson
     {
+        readonly List<string> taught=new List<string>();
+        public string[] Teachings()=>taught.ToArray();
+        public string Understanding="",Stage="",Gap="";
+        public void Teach(string topic,string reply)
+        {
+            string item=(Excerpt(topic??"",48)+" "+reply).Trim();
+            if(item.Length==0)return;
+            taught.Remove(item);taught.Add(item);
+            if(taught.Count>20)taught.RemoveAt(0);
+        }
+        public void Observe(StudyResult r)
+        {
+            if(!r.Learning || !r.Structured)return;
+            Stage=r.Stage;Understanding=r.Understanding;
+            Gap=r.Disposition=="hold" || r.Disposition=="ready"?r.Gap:"";
+        }
+        public Question Choose(StudyResult r)
+        {
+            if(!r.Learning || r.Structured && (r.Disposition!="ready" || r.Gap.Length==0))return null;
+            string evidence=r.Topic+" "+r.Summary+" "+r.Gap;
+            return new[]{r.Question,r.Alternative}
+                .Where(q=>q!=null && !Asked(q.Text) && (!r.Structured || QuestionFusion.Linked(evidence,q.Text)))
+                .Select(q=>new {Question=q,Score=Prompts.Quality(q,evidence)})
+                .Where(x=>x.Score>0).OrderByDescending(x=>x.Score)
+                .Select(x=>x.Question).FirstOrDefault();
+        }
         readonly List<string> sections=new List<string>(),questions=new List<string>();
         public int Count=>sections.Count;
         public string Title=>topics.FirstOrDefault();
         public string[] Notes()=>sections.ToArray();
         public string[] Topics()=>topics.ToArray();
         public string[] AskedTexts()=>questions.ToArray();
-        public void Load(Entry e){Clear();sections.AddRange(e.Notes);topics.AddRange(e.Topics);questions.AddRange(e.Asked);}
+        public void Load(Entry e){Clear();sections.AddRange(e.Notes);topics.AddRange(e.Topics);questions.AddRange(e.Asked.Skip(Math.Max(0,e.Asked.Length-100)));
+            taught.AddRange((e.Taught??Array.Empty<string>()).Reverse().Take(20).Reverse());
+            if(taught.Count==0 && !string.IsNullOrWhiteSpace(e.Learned))Teach("",e.Learned);
+            Understanding=e.Understanding??"";Stage=e.Stage??"";}
         public bool Asked(string question)=>questions.Contains(question);
-        public void Asked(Question question)=>questions.Add(question.Text);
-        public void Clear(){sections.Clear();questions.Clear();topics.Clear();}
+        public void Asked(Question question)
+        {
+            questions.Add(question.Text);
+            if(questions.Count>100)questions.RemoveAt(0);
+        }
+        public void Clear(){sections.Clear();questions.Clear();topics.Clear();taught.Clear();Stage=Understanding=Gap="";}
         readonly List<string> topics=new List<string>();
         public void Compact()
         {
             var brief=sections.Distinct().ToList();
             sections.Clear();
-            if(brief.Count>7)sections.Add(Excerpt(brief[0],140));
-            sections.AddRange(brief.Skip(Math.Max(0,brief.Count-7)).Select(x=>Excerpt(x,180)));
-            if(questions.Count>32)questions.RemoveRange(0,questions.Count-32);
+            if(brief.Count>30)
+            {
+                int older=brief.Count-29,samples=Math.Min(8,older);
+                var overview=Enumerable.Range(0,samples).Select(i=>Excerpt(brief[i*older/samples],75));
+                sections.Add(string.Join(" / ",overview));
+            }
+            sections.AddRange(brief.Skip(Math.Max(0,brief.Count-(brief.Count>30?29:30))).Select(x=>Excerpt(x,400)));
+            if(questions.Count>100)questions.RemoveRange(0,questions.Count-100);
         }
         static HashSet<string> Terms(string text)
         {
@@ -128,20 +190,23 @@ namespace WeiWen
                 topics.Remove(subject);topics.Add(subject);
                 if(topics.Count>8)topics.RemoveAt(0);
             }
-            sections.Add(Stamp(seconds)+" "+Excerpt(entry,420));
+            sections.Add(Stamp(seconds)+" "+Excerpt(entry,600));
         }
         public string Context()
         {
             // Keep complete text for typical lessons. Compress older sections before
             // shortening the most recent ones, never just truncate the opening.
-            int old=Math.Max(0,sections.Count-10);
-            int length=old==0?420:Math.Max(32,Math.Min(420,12000/old));
-            int stride=Math.Max(1,(int)Math.Ceiling(old/375.0));
+            int old=Math.Max(0,sections.Count-24);
+            int length=old==0?600:Math.Max(40,Math.Min(600,40000/old));
+            int stride=Math.Max(1,(int)Math.Ceiling(old/1000.0));
             var keep=new List<string>();
             for(int i=0;i<old;i+=stride)keep.Add(Excerpt(sections[i],length));
             keep.AddRange(sections.Skip(old));
-            return string.Join("\n",keep)+"\n已问过的问题（也包括跳过的）\n"+
-                string.Join("\n",questions.Skip(Math.Max(0,questions.Count-32)));
+            return string.Join("\n",keep)+
+                "\n同课听懂后的复述（仅供联系，不能当作朋友原话）\n"+string.Join("\n",taught)+
+                "\n上一段阶段："+Stage+"；我暂时的理解："+Understanding+"；待核对的疑惑："+Gap+
+                "\n已问过的问题（也包括跳过的）\n"+
+                string.Join("\n",questions.Skip(Math.Max(0,questions.Count-100)));
         }
     }
 }

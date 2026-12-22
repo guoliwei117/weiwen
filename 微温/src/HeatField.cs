@@ -57,6 +57,33 @@ namespace WeiWen
             circulation=(.54+.46*Sat(p.Awake))*(1-.80*focus);
         }
 
+        // Use the face's unfocused currents in local bubble coordinates.
+        // Work on the deformed copy so the cached pigment never accumulates heat.
+        void MenuHeat(double time,double rx,double ry)
+        {
+            PrepareHeat(Pose.At(time,0,1));
+            for(int y=0;y<edge;y++)
+            {
+                double v=(y-edge*.5)/ry;
+                double bend=curveX*(v*v-.21);
+                for(int x=0,i=y*edge;x<edge;x++,i++)
+                {
+                    int pixel=soft[i];
+                    double alpha=(uint)pixel>>24;
+                    if(alpha<12)continue;
+                    double u=(x-edge*.5)/rx;
+                    double hx=u+bend,hy=v+curveY*(u*u-.19);
+                    double a=coral.At(hx,hy),b=gold.At(hx,hy);
+                    double weight=alpha/255;
+                    var ink=new Dye(pixel>>16&255,pixel>>8&255,pixel&255);
+                    ink.Tint(86*weight,202*weight,210*weight,.52*cool.At(hx,hy));
+                    ink.Tint(255*weight,157*weight,134*weight,.54*a);
+                    ink.Tint(255*weight,220*weight,145*weight,.52*b);
+                    soft[i]=(pixel&unchecked((int)0xff000000))|((int)ink.R<<16)|((int)ink.G<<8)|(int)ink.B;
+                }
+            }
+        }
+
         void HeadHeat(ref Dye c,double x,double y,double z,double px,double py,
             double emissive,double u,double v)
         {

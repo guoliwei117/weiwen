@@ -201,13 +201,13 @@ namespace WeiWen
                 "End study menu button clears pending bubbles and stops reading");
             host.Close();
             var notes=new Lesson();
-            for(int i=0;i<70;i++)
+            for(int i=0;i<110;i++)
             {
                 notes.Remember(i*60,"光合作用",new string((char)88,400),"");
                 notes.Asked(new Question(Kind.Cause,"问题"+i+"？"));
             }
             notes.Compact();
-            Check(notes.Count==8 && notes.Context().Length<2000 && notes.Asked("问题69？") && !notes.Asked("问题0？") &&
+            Check(notes.Count==30 && notes.Context().Length<15000 && notes.Asked("问题69？") && !notes.Asked("问题0？") &&
                 notes.Match("光合作用的两个阶段","光合作用")>0 && notes.Match("解释深度错觉","解释深度错觉")==0,
                 "Sleep bounds notes and question history and distinguishes unrelated material");
         }

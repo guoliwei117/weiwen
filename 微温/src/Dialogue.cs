@@ -159,7 +159,11 @@ namespace WeiWen
                 if(shuttingDown || dialogueRequest!=c || State.Active!=question || State.Phase!=Phase.Responding)return;
                 dialogueRequest=null;
                 if(c.IsCancellationRequested)line=ResponseLine.Retry("等得有点久，可以再讲一次或手动结束。");
-                if(line.Kind=="got")learned=line.Text;
+                if(line.Kind=="got")
+                {
+                    learned=line.Text;
+                    lesson.Teach(question.Topic,line.Text);
+                }
                 LogReply(question,line);
                 State.Respond(line,Now);
                 Art.Air.ShowManual=line.Kind=="retry";

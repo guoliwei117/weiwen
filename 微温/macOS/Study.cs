@@ -115,7 +115,7 @@ internal sealed partial class Companion {
             if(manual||state.Sharing&&state.Elapsed>60&&now-lastChange>2)state.Hurry();
         }
         if(!state.Advance(now))return;
-        var q=state.Mode==Mode.Demo?Prompts.Demo(state.NextKind,state.Turn):Prompts.FromText(content,state.NextKind,state.Turn);
+        var q=state.Mode==Mode.Demo?Prompts.Demo(state.NextKind,state.Turn):Prompts.Select(content,state.Turn,text=>entry.Lines.Contains("微温问  "+text));
         manual=false;
         if(q==null||state.Mode!=Mode.Demo&&entry.Lines.Contains("微温问  "+q.Text)){
             state.ResumeAt(now,0);art.Flash("等一点新内容");return;
@@ -140,3 +140,6 @@ internal sealed partial class Companion {
         Close();
     }
 }
+
+
+

@@ -169,7 +169,26 @@ internal sealed partial class Companion:Window {
         Option("一起学过的",()=>{Menu();art.Cluster.Navigate(ActionId.History,Now);},entries.Count>0||entry!=null);
         Option("休眠",Sleep,state.Live);Option("退出微温",Close);
         box.Children.Add(new TextBlock{Text="共读时识别前台窗口。请先授予屏幕录制权限。按住问题时只检测麦克风音量。学习记录保存在本机。",TextWrapping=TextWrapping.Wrap,FontSize=13});
-        win.Closed+=(_,_)=>settings=null;win.Show();
+        var fade=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(16)};
+        double start=Now,from=0;
+        bool closing=false,done=false;
+        win.Opacity=0;
+        win.Closing+=(_,e)=>{
+            if(done||!IsVisible)return;
+            e.Cancel=true;
+            if(closing)return;
+            closing=true;box.IsEnabled=false;
+            start=Now;from=win.Opacity;fade.Start();
+        };
+        fade.Tick+=(_,_)=>{
+            double u=Ink.Smooth((Now-start)/(closing?.15:.2));
+            win.Opacity=closing?from*(1-u):u;
+            if(u<1)return;
+            fade.Stop();
+            if(closing){done=true;win.Close();}
+        };
+        win.Closed+=(_,_)=>{fade.Stop();settings=null;};
+        win.Show();start=Now;fade.Start();
     }
     Point mouse;
     void Frame(){
@@ -186,3 +205,5 @@ internal sealed partial class Companion:Window {
         art.Update(t,false,mouse);view.InvalidateVisual();
     }
 }
+
+

@@ -30,6 +30,7 @@ namespace WeiWen
         }
         void ResetSegment()
         {
+            lesson.Gap="";Art.Puzzled=false;Art.RealizedAt=double.NegativeInfinity;
             confirmedHere=false;
             checkpoint=confirmed+FirstCheck;
             notesFrom=Now;
@@ -90,6 +91,7 @@ namespace WeiWen
         void RefreshGuard()
         {
             if(!State.Live)return;
+            memory.ExpireImages(Now);
             State.Held=Now<State.QuietUntil || Art.Menu || Settings!=null || Art.Dragging || Art.ReadingBubble;
             if(State.Held || State.Merging || Art.Air.InFlight)
             {
@@ -202,6 +204,11 @@ namespace WeiWen
                             }
                             else
                             {
+                                if(State.Mode==Mode.Local && notes.StudyContent && memory.LastChange==captured)
+                                {
+                                    if(memory.FollowLocal(notes.Captions+"\n"+notes.Page))Art.RealizedAt=Now;
+                                    Art.Puzzled=memory.Curious;
+                                }
                                 lastMotionAt=Math.Max(lastMotionAt,memory.LastChange);
                                 if(!rejected && (area.HasStudyTitle || notes.StudyContent || confirmedHere))
                                     lastStudyAt=captured;
@@ -289,12 +296,18 @@ namespace WeiWen
                     {
                         CancelThinking();return;
                     }
+                    void SelectCandidate(StudyResult analysis)
+                    {
+                        var chosen=lesson.Choose(analysis);
+                        if(chosen!=analysis.Question)analysis.Merge=null;
+                        analysis.Question=chosen;
+                    }
                     Question q;
                     string notes=memory.Notes(end,notesFrom);
                     if(State.Mode==Mode.Cloud)
                     {
                         var history=lesson.Context();
-                        using(var images=memory.TakeImages(!options.TextOnly))
+                        using(var images=memory.RequestImages(!options.TextOnly,end,notesFrom,ask||opportunity))
                         {
                             if(!Guard())return;
                             result=await Task.Run(()=>agent.AnalyzeAsync(images,kind,history,options,ct,notes,
@@ -308,6 +321,11 @@ namespace WeiWen
                                 Art.ScreenStatus="等待学习内容";return;
                             }
                             credit+=TryResume(result.Topic+" "+result.Summary,result.Topic);
+                            if(result.Disposition=="resolved" && lesson.Gap.Length>0)Art.RealizedAt=Now;
+                            lesson.Observe(result);
+                            Art.Puzzled=lesson.Gap.Length>0;
+                            SelectCandidate(result);
+
                             lesson.Remember(completed+credit,result.Topic,result.Summary,notes);
                             confirmedHere=true;rejected=false;lastStudyAt=Now;
                             confirmed=credit;notesFrom=end;
@@ -327,8 +345,18 @@ namespace WeiWen
                                 }
                                 if(options.Model!=OpenAiReader.DefaultModel)
                                 {
+                                    // Reuse the same decision snapshot, dropping frames that aged out during timing analysis.
+                                    images.ExpireBefore(Now-ReadingMemory.VisualSeconds);
                                     result=await Task.Run(()=>agent.AnalyzeAsync(images,kind,history,options,ct,notes,true,wokeAt,null,current.StillCurrent,candidates),ct);
-                                    if(!Guard() || !result.Learning || result.Question==null)return;
+                                    if(!Guard() || !result.Learning)return;
+                                    if(result.Structured)
+                                    {
+                                        if(result.Disposition=="resolved" && lesson.Gap.Length>0)Art.RealizedAt=Now;
+                                        lesson.Observe(result);
+                                        Art.Puzzled=lesson.Gap.Length>0;
+                                    }
+                                    SelectCandidate(result);
+                                    if(result.Question==null)return;
                                 }
                                 if(!memory.Ready(Now,State.Mode,options.TextOnly) || memory.LastBoundary>end ||
                                     !State.StartQuestion(Now))return;
@@ -346,7 +374,7 @@ namespace WeiWen
                     else
                     {
                         lesson.Remember(completed+credit,"","",notes);
-                        q=memory.AskLocal(end,kind,State.Turn);
+                        q=memory.AskLocal(end,kind,State.Turn,lesson.Asked);
                     }
                     if(!Guard())return;
                     if(!manual && !memory.MayAsk(Now))
@@ -355,6 +383,17 @@ namespace WeiWen
                     }
                     if(q==null || lesson.Asked(q.Text))
                     {
+                        if(result!=null && result.Structured)
+                        {
+                            // A fixed interval is not a deadline. Keep the pending gap for the next segment.
+                            State.ResumeAt(Now,manual?credit:0);
+                            if(!manual)completed+=credit;
+                            confirmed=manual?credit:0;
+                            checkpoint=confirmed+SegmentSeconds;
+                            memory.Result(false);
+                            if(manual)Art.Flash(result.Disposition=="resolved"?"这一步我想通了":"我再跟着看一会儿",3);
+                            return;
+                        }
                         memory.Result(false);
                         Art.Flash(State.Mode==Mode.Local?"试试打开视频字幕":"我再跟着看一会儿",4);
                         Art.ScreenStatus="等新内容";

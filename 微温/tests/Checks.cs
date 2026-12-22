@@ -32,7 +32,9 @@ namespace WeiWen
         {
             try
             {
+                if(args[0]=="--context"){ContextChecks();RollingChecks();return 0;}
                 if(args[0]=="--cluster"){ClusterChecks();return 0;}
+                if(args[0]=="--menu-film"){Render.BubbleBreathFilm(true);return 0;}
                 if(args[0]=="--breath"){Render.BubbleBreathFilm();return 0;}
                 if(args[0]=="--gesture"){Motion();BodyChecks();return 0;}
                 if(args[0]=="--session"){SessionChecks();return 0;}
@@ -72,7 +74,7 @@ namespace WeiWen
                 if(args[0]=="--response-preview"){ResponsePreview();return 0;}
                 if(args[0]=="--dialogue"){DialogueChecks();FusionChecks();return 0;}
                 if(args[0]!="--test")return 2;
-                ClusterChecks();DialogueChecks();
+                ContextChecks();RollingChecks();ClusterChecks();DialogueChecks();
                 CrownChecks();SoftMotionChecks();TendrilChecks();GravityChecks();GazeChecks();ThermalChecks();BodyChecks();
                 Motion(); Timelines(); Skeleton(); Questions(); Audio(); PreferencesUI(); Visuals(); FogChecks(); SuspendChecks(); Modes();
                 CatalogUi();CatalogTransport().GetAwaiter().GetResult();

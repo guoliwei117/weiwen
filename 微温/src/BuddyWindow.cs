@@ -61,8 +61,8 @@ namespace WeiWen
             heartbeat.Tick+=(s,e)=>Tick();
             Closed+=(s,e)=>
             {
-                shuttingDown=true;heartbeat.Stop();CancelGesture();PauseReading(true);
-                Settings?.Close();
+                shuttingDown=true;CompositionTarget.Rendering-=MenuFrame;heartbeat.Stop();CancelGesture();PauseReading(true);
+                Settings?.Shutdown();
                 if(!Isolated)TrayDetach();
             };
         }
@@ -139,6 +139,7 @@ namespace WeiWen
         {
             if(shuttingDown)return;
             if(Settings!=null){Settings.Activate();return;}
+            Art.Menu=false;
             CancelGesture(); StopDialogue(); CancelThinking();StopScan();
             if(State.Live)State.SetPause(true,Now);
             var win=Settings=new SettingsWindow(Config,Anchor,agent.Usage);
@@ -285,7 +286,7 @@ namespace WeiWen
             switch(hit)
             {
                 case ActionId.Open: ToggleMenu();break;
-                case ActionId.Settings: Art.Menu=false;OpenSettings();break;
+                case ActionId.Settings: OpenSettings();break;
                 case ActionId.Stop: SleepNow();break;
                 case ActionId.EndStudy: EndStudy();break;
                 case ActionId.Follow:
@@ -319,8 +320,8 @@ namespace WeiWen
             if(Art.Menu)Art.Cluster.Reverse(Now);
             else
             {
-                Art.Menu=true;
                 RefreshJournal();
+                Art.OpenMenu(Now);
                 if(State.Sharing){CancelThinking();StopScan();}
             }
             nextCheck=0;
@@ -352,6 +353,16 @@ namespace WeiWen
             State.Release(!cancel&&heard,Now);
             Art.Air.MicOn=false; Art.Air.ShowManual=!heard&&!cancel;
             if(!heard && !cancel)Art.Flash("可以再按住说，或点我说完了",3.2);
+        }
+
+        bool renderingMenu;
+        TimeSpan lastFrame;
+        void MenuFrame(object sender,EventArgs e)
+        {
+            var frame=((RenderingEventArgs)e).RenderingTime;
+            if(frame==lastFrame||shuttingDown)return;
+            lastFrame=frame;
+            Tick();
         }
 
         internal void Tick()
@@ -392,12 +403,26 @@ namespace WeiWen
             RefreshGuard();
             if(State.Advance(now))GetQuestion();
             bool showOrbs=State.Active!=null && !(State.Dozing && Art.Air.Stored);
-            if(IsVisible && showOrbs!=wide){wide=showOrbs;MoveAnchor(Anchor);}
+            if(IsVisible && showOrbs!=wide)
+            {
+                var old=Art.Anchor;
+                wide=showOrbs;MoveAnchor(Anchor);
+                Art.Cluster.ShiftLeaving(Art.Anchor-old);
+            }
             Point? local=pointer.HasValue&&State.Live?new Point(pointer.Value.X-Left,pointer.Value.Y-Top):(Point?)null;
             Art.Update(now,false,local);
             RefreshOverlayMasks();
             Scene.InvalidateVisual();
-            var gap=(Art.Menu||Art.Dragging||Art.Pet.Rig.Moving||Art.Eyes.InMotion||State.Merging)?16:
+            // Let WPF drive the menu once per frame. Resume the idle timer on exit.
+            bool animate=Art.Transitioning&&IsVisible;
+            if(animate!=renderingMenu)
+            {
+                renderingMenu=animate;
+                if(animate){heartbeat.Stop();CompositionTarget.Rendering+=MenuFrame;}
+                else{CompositionTarget.Rendering-=MenuFrame;heartbeat.Start();}
+            }
+            if(animate)return;
+            var gap=(Art.Dragging||Art.Pet.Rig.Moving||Art.Eyes.InMotion||State.Merging)?16:
                 (State.Phase==Phase.Dissolving||State.Phase==Phase.Listening||now-Art.AwakenedAt<1.1||
                  State.Phase==Phase.Stirring||State.Phase==Phase.Sleeping&&Art.LastPose.SleepBubble<.995||
                  Art.Air.Animating || State.Phase==Phase.Asking && now-Art.Born<2)?23:

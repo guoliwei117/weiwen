@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media.Animation;
 using System.Windows.Documents;
 using System.Windows.Controls.Primitives;
 using static WeiWen.Ink;
@@ -13,6 +14,7 @@ namespace WeiWen
 {
     internal sealed partial class SettingsPanel : StackPanel
     {
+        internal static readonly FontFamily SettingsFont=new FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI");
         readonly TextBox api=new TextBox();
         readonly ComboBox model=new ComboBox{IsEditable=true,IsTextSearchEnabled=false,StaysOpenOnEdit=true,MaxDropDownHeight=350,
             ItemsSource=OpenAiReader.Presets,VerticalContentAlignment=VerticalAlignment.Center,HorizontalContentAlignment=HorizontalAlignment.Stretch};
@@ -63,7 +65,7 @@ namespace WeiWen
         }
         internal void RequireShake()
         {
-            start.Visibility=Visibility.Collapsed;
+            Reveal(start,false);
             ask.IsEnabled=false;ask.ToolTip="摇醒微温进入共读后，就能根据当前内容出题。";
             demo.Content="试一题";demo.ToolTip="选择后需要用力摇醒微温，才会开始演示。";
         }
@@ -72,13 +74,48 @@ namespace WeiWen
 
         static TextBlock Txt(string s,double size,Color c,bool bold=false)
         {
-            return new TextBlock{Text=s,FontSize=size,Foreground=B(c),FontFamily=Font,FontWeight=bold?FontWeights.Bold:FontWeights.Normal,
+            return new TextBlock{Text=s,FontSize=size,Foreground=B(c),FontWeight=bold?FontWeights.Bold:FontWeights.Normal,
                 VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
+        }
+        static DoubleAnimation Ease(double from,double to,int ms=160)=>new DoubleAnimation(from,to,TimeSpan.FromMilliseconds(ms))
+            {EasingFunction=new CubicEase{EasingMode=EasingMode.EaseInOut}};
+        static void Reveal(FrameworkElement item,bool show)
+        {
+            if(item.IsHitTestVisible==show && (show?item.Visibility==Visibility.Visible:item.Visibility==Visibility.Collapsed||item.HasAnimatedProperties))return;
+            item.IsHitTestVisible=show;
+            if(!item.IsLoaded)
+            {
+                item.Visibility=show?Visibility.Visible:Visibility.Collapsed;
+                return;
+            }
+            double opacity=item.Visibility==Visibility.Visible?item.Opacity:0;
+            item.BeginAnimation(MaxHeightProperty,null);
+            item.Visibility=Visibility.Visible;
+            item.Measure(new Size(420,double.PositiveInfinity));
+            double height=Math.Max(item.ActualHeight,item.DesiredSize.Height-item.Margin.Top-item.Margin.Bottom);
+            if(height<=0)height=26;
+            item.ClipToBounds=true;
+            var fade=Ease(opacity,show?1:0);
+            fade.Completed+=(s,e)=>{
+                if(item.IsHitTestVisible!=show)return;
+                if(!show)item.Visibility=Visibility.Collapsed;
+                item.BeginAnimation(MaxHeightProperty,null);
+                item.BeginAnimation(OpacityProperty,null);
+            };
+            item.BeginAnimation(MaxHeightProperty,Ease(opacity*height,show?height:0));
+            item.BeginAnimation(OpacityProperty,fade);
         }
         static void SetActive(Button b,bool pressed)
         {
-            b.Background=pressed?(Brush)new ImageBrush(Mist.Field(2,true)):B("F2EFF5");
-            b.Foreground=B(pressed?"372953":"625672");
+            SolidColorBrush Tint(Brush old,Color target)
+            {
+                var brush=new SolidColorBrush(target);
+                if(b.IsLoaded && old is SolidColorBrush from && from.Color!=target)
+                    brush.BeginAnimation(SolidColorBrush.ColorProperty,new ColorAnimation(from.Color,target,TimeSpan.FromMilliseconds(150)));
+                return brush;
+            }
+            b.Background=Tint(b.Background,C(pressed?"403854":"F2EFF5"));
+            b.Foreground=Tint(b.Foreground,C(pressed?"FFFFFF":"514B65"));
             b.FontWeight=pressed?FontWeights.SemiBold:FontWeights.Normal;
         }
         static Button Btn(string title,bool active=false)
@@ -90,12 +127,13 @@ namespace WeiWen
             caption.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Center);
             caption.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);
             border.AppendChild(caption);
-            var btn=new Button{Content=title,Cursor=Cursors.Hand,Height=34,FontSize=13,FontFamily=Font,
+            var btn=new Button{Content=title,Cursor=Cursors.Hand,Height=34,FontSize=13,
                 Template=new ControlTemplate(typeof(Button)){VisualTree=border}};
             SetActive(btn,active);
-            btn.MouseEnter+=(s,e)=>btn.Opacity=.79;
-            btn.MouseLeave+=(s,e)=>btn.Opacity=1;
-            btn.IsEnabledChanged+=(s,e)=>btn.Opacity=btn.IsEnabled?1:.52;
+            void Hover()=>btn.BeginAnimation(OpacityProperty,Ease(btn.Opacity,!btn.IsEnabled?.52:btn.IsMouseOver?.79:1,120));
+            btn.MouseEnter+=(s,e)=>Hover();
+            btn.MouseLeave+=(s,e)=>Hover();
+            btn.IsEnabledChanged+=(s,e)=>Hover();
             return btn;
         }
         static Grid Row(params UIElement[] items)
@@ -114,10 +152,10 @@ namespace WeiWen
             box.FontSize=13.2;box.FontFamily=Latin;box.Foreground=B(Text);
             box.Background=Brushes.Transparent;box.BorderThickness=new Thickness(0);
             box.VerticalContentAlignment=VerticalAlignment.Center;box.Padding=new Thickness(0);
-            var bg=new Border{CornerRadius=new CornerRadius(11),BorderThickness=new Thickness(0),Background=B("F4F1F7"),
+            var bg=new Border{CornerRadius=new CornerRadius(11),BorderThickness=new Thickness(1),BorderBrush=B("E5DEEB"),Background=B("FFFEFE"),
                 Height=35,Padding=new Thickness(11,0,11,0),Child=box};
-            box.GotKeyboardFocus+=(s,e)=>bg.Background=B("EDE5FD");
-            box.LostKeyboardFocus+=(s,e)=>bg.Background=B("F4F1F7");
+            box.GotKeyboardFocus+=(s,e)=>bg.BorderBrush=B("8571B2");
+            box.LostKeyboardFocus+=(s,e)=>bg.BorderBrush=B("E5DEEB");
             return bg;
         }
         static DockPanel Pair(UIElement left,FrameworkElement right,double width)
@@ -138,9 +176,10 @@ namespace WeiWen
         }
         public SettingsPanel(Preferences p,UsageCounter meter=null)
         {
+            TextElement.SetFontFamily(this,SettingsFont);
             Width=456; Background=B("FFFDFC");
             TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
-            var bar=new Grid{Height=98,Background=new ImageBrush(Mist.Field(2,true))};
+            var bar=new Grid{Height=98,Background=new LinearGradientBrush(C("E9E5F9"),C("FFDDCE"),14)};
             bar.MouseLeftButtonDown+=(s,e)=>{if(e.LeftButton==MouseButtonState.Pressed)DragTitle?.Invoke();};
             var art=new Portrait{HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(13,3,0,4),IsHitTestVisible=false};
             bar.Children.Add(art);
@@ -167,10 +206,10 @@ namespace WeiWen
             Add(Row(local,cloud),8);
             Add(hint,6);
             textOnly.IsChecked=p.TextOnly;
-            textOnly.ToolTip="读屏仅发送课程笔记和识别文字。关闭后，分段判断和提问还会发送动态选取的关键帧。";
+            textOnly.ToolTip="读屏仅发送课程笔记、识别文字、同课复述和提问记录。关闭后，观察时发送本段关键帧，提问时可重复发送最近 3 分钟的关键帧。";
             Add(textOnly,7);
             dialogue.IsChecked=p.Dialogue;
-            dialogue.ToolTip="只对本轮云端新题启用。把录音发给下方接口转写，再发送转写、题目和课程笔记。支持 gpt-transcribe 的服务可用。";
+            dialogue.ToolTip="只对本轮云端新题启用。把录音发给下方接口转写，再发送转写、题目和课程笔记。同课后续提问会使用最近20条听懂后的复述。支持 gpt-transcribe 的服务可用。";
             Add(dialogue,7);
             var label=Txt("API Key",13,Text,true);
             reset.Height=24;reset.FontSize=12;reset.Background=Brushes.Transparent;reset.Foreground=B(Hint);
@@ -197,7 +236,7 @@ namespace WeiWen
             Add(status,4);
             usage.Text=(meter??new UsageCounter()).ToString();usage.ToolTip="仅统计本次打开微温后，学习判断和提问返回的 usage，不含连接测试。";
             Add(usage,5);
-            Add(new Border{Height=1},12);
+            Add(new Border{Height=1,Background=B("EDE8EF")},12);
             var choices=new StackPanel();
             timing.TextAlignment=TextAlignment.Right;
             timing.ToolTip="看时机模式先跟读至少 1 分钟，遇到知识点收尾再问，3 分钟后也能继续等。云端会分段判断，产生 API 用量。";
@@ -255,15 +294,15 @@ namespace WeiWen
             timing.Text=seconds==Session.DynamicInterval?"学满 1 分钟，等合适的停顿":"有效共学满 "+(seconds/60)+" 分钟后提问";
             for(int i=0;i<delays.Length;i++)SetActive(delays[i],i==delayIndex);
             for(int i=0;i<sizes.Length;i++)SetActive(sizes[i],i==sizeIndex);
+            foreach(var item in new FrameworkElement[]{dialogue,textOnly,usage,modelNote})Reveal(item,source==Mode.Cloud);
             try
             {
                 string host=Preferences.Address(api.Text).IdnHost;
-                dialogue.Visibility=textOnly.Visibility=usage.Visibility=modelNote.Visibility=source==Mode.Cloud?Visibility.Visible:Visibility.Collapsed;
                 modelNote.Text=OpenAiReader.Description(model.Text.Trim());
                 modelNote.ToolTip=modelNote.Text;
                 string range=whole?"整个桌面":"前台窗口";
                 hint.Text=source==Mode.Local?"本机 15 FPS 跟读"+range+"，零 API 用量。":
-                    "Sol 分段判断，向 "+host+" 发送"+range+(textOnly.IsChecked==true?"文字及笔记。":"关键帧、文字及笔记。");
+                    "Sol 分段判断，向 "+host+" 发送"+range+(textOnly.IsChecked==true?"文字及笔记。":"关键帧、文字及笔记。提问回看 3 分钟。");
             }
             catch { hint.Text="请填写支持 Responses API 的接口地址。"; }
             hint.ToolTip=hint.Text+(source==Mode.Cloud?" 使用 gpt-6.2-sol 判断学习状态，选择的模型负责提问，均会产生用量。":"")+" 唤醒后按 15 FPS 采集，休眠保留摘要，结束学习清空记忆。";
@@ -330,12 +369,14 @@ namespace WeiWen
 
     internal sealed class SettingsWindow:Window
     {
+        bool finished,closing;
+        public void Shutdown(){finished=true;Close();}
         public readonly SettingsPanel Panel;
         public SettingsWindow(Preferences p,Point anchor,UsageCounter meter=null)
         {
             Title="微温 · 设置"; WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
             WindowStartupLocation=WindowStartupLocation.Manual;AllowsTransparency=true;
-            Topmost=true; ShowInTaskbar=true;Background=Brushes.Transparent;FontFamily=Font;
+            Topmost=true; ShowInTaskbar=true;Background=Brushes.Transparent;FontFamily=SettingsPanel.SettingsFont;
             UseLayoutRounding=true; SnapsToDevicePixels=true;
             Panel=new SettingsPanel(p,meter);
             var wa=Desktop.WorkArea(anchor);
@@ -347,10 +388,30 @@ namespace WeiWen
             Top=Math.Max(wa.Top,Math.Min(wa.Bottom-Height,anchor.Y-Height*.82));
             var scroll=new ScrollViewer{Content=Panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
             var box=new Border{Child=scroll,Margin=new Thickness(15),CornerRadius=new CornerRadius(22),
-                BorderThickness=new Thickness(0),Background=B(Paper),
+                BorderThickness=new Thickness(1),BorderBrush=B("E9DFE6"),Background=B(Paper),
                 Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=23,Opacity=.225,ShadowDepth=3,Color=C("4D355E")}};
             scroll.SizeChanged+=(s,e)=>scroll.Clip=new RectangleGeometry(new Rect(0,0,scroll.ActualWidth,scroll.ActualHeight),21,21);
             Content=box;
+            box.Opacity=0;
+            var lift=new TranslateTransform(0,9);
+            box.RenderTransform=lift;
+            void Animate(bool opening)
+            {
+                var duration=TimeSpan.FromMilliseconds(opening?210:155);
+                var ease=new QuadraticEase{EasingMode=opening?EasingMode.EaseOut:EasingMode.EaseIn};
+                var fade=new DoubleAnimation(box.Opacity,opening?1:0,duration){EasingFunction=ease};
+                if(!opening)fade.Completed+=(s,e)=>{finished=true;Close();};
+                box.BeginAnimation(OpacityProperty,fade);
+                lift.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(lift.Y,opening?0:9,duration){EasingFunction=ease});
+            }
+            Loaded+=(s,e)=>Animate(true);
+            Closing+=(s,e)=>{
+                if(finished||!IsLoaded)return;
+                e.Cancel=true;
+                if(closing)return;
+                closing=true;box.IsHitTestVisible=false;box.IsEnabled=false;
+                Animate(false);
+            };
             Panel.SizeChanged+=(s,e)=>{
                 if(e.NewSize.Height<100)return;
                 double ideal=Math.Min(wa.Height-50,e.NewSize.Height);

@@ -38,6 +38,10 @@ namespace WeiWen
             restoreModels.Visibility=Visibility.Collapsed;
             reloadModels.Click+=(s,e)=>LoadCatalog();
             restoreModels.Click+=(s,e)=>RestorePresets(true);
+            model.Loaded+=(s,e)=>{
+                if(model.Template.FindName("PART_Popup",model) is System.Windows.Controls.Primitives.Popup menu)
+                    menu.PopupAnimation=System.Windows.Controls.Primitives.PopupAnimation.Fade;
+            };
             model.DropDownOpened+=(s,e)=>Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>
             {
                 if(model.IsDropDownOpen && model.Items.Count>0)
@@ -55,7 +59,7 @@ namespace WeiWen
                 model.SelectedIndex=Array.IndexOf(entries,selected);
                 model.Text=selected;
                 usingRemote=remote;
-                restoreModels.Visibility=remote?Visibility.Visible:Visibility.Collapsed;
+                Reveal(restoreModels,remote);
             }
             finally{rewritingList=false;}
             Refresh();

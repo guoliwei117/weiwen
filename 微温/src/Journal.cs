@@ -22,7 +22,8 @@ namespace WeiWen
         public double Completed,Confirmed;
         public Kind Next;
         public int Turn;
-        public string[] Notes={},Topics={},Asked={};
+        public string[] Notes={},Topics={},Asked={},Taught={};
+        public string Understanding="",Stage="";
         public List<string> Lines=new List<string>();
         public Pending[] Pending={};
     }
@@ -117,7 +118,7 @@ namespace WeiWen
             entry.Pending=State.Bubbles.Where(b=>b.Owner==entry&&(State.Phase!=Phase.Dissolving||b!=State.Active))
                 .Select(b=>new Pending{Text=b.Question.Text,Kind=b.Question.Kind,Topic=b.Topic}).ToArray();
             entry.Notes=lesson.Notes();entry.Topics=lesson.Topics();entry.Asked=lesson.AskedTexts();
-            entry.Learned=learned;
+            entry.Learned=learned;entry.Taught=lesson.Teachings();entry.Understanding=lesson.Understanding;entry.Stage=lesson.Stage;
         }
         void SaveEntry(bool finish)
         {

@@ -13,12 +13,26 @@ namespace WeiWen
         public Preferences Config;
         public readonly BubbleArt Air=new BubbleArt();
         public Thermal Pet;
+        public bool Puzzled;
+        public double RealizedAt=double.NegativeInfinity;
         public Point Anchor;
         public Rect Work,Viewport;
         public bool AllowHint=true, Dragging, BodyHover;
         public readonly SoftMenu Cluster=new SoftMenu();
         bool menu;
-        public bool Menu {get=>menu;set{if(value&&!menu)Cluster.Open(Time);menu=value;}}
+        double cover,coverTime;
+        internal double BubbleOpacity=>1-Smooth(cover);
+        // Navigation restarts the menu timeline but must never reveal the questions.
+        void AdvanceCover(double now)
+        {
+            double step=Math.Max(0,now-coverTime)/.25;
+            coverTime=now;
+            double target=!menu?0:Cluster.Closing?Sat(Cluster.ProgressAt(now)/.25):1;
+            cover+=Math.Max(-step,Math.Min(step,target-cover));
+        }
+        public void OpenMenu(double now){AdvanceCover(now);Cluster.Open(now);menu=true;}
+        public bool Menu {get=>menu;set{if(value&&!menu)OpenMenu(Time);else if(!value&&menu){Cluster.Leave(Time);menu=false;}}}
+        public bool Transitioning=>Menu || cover>0 || Cluster.Leaving(Time);
         public double Time, Effort, AwakenedAt=-10, Born, LastTime, ShowUntil;
         public string Toast="", ScreenStatus="";
         public ActionId Over;
@@ -66,9 +80,9 @@ namespace WeiWen
         public ActionId At(Point p)
         {
             if(Menu){var item=Cluster.Hit(p);if(item!=ActionId.None)return item;}
-            var a=Air.Hit(p);
+            var a=Menu||BubbleOpacity<.6?ActionId.None:Air.Hit(p);
             if(a!=ActionId.None) return a;
-            if(!Menu && Air.Pick(State,p)!=null)return ActionId.Talk;
+            if(!Menu && BubbleOpacity>=.6 && Air.Pick(State,p)!=null)return ActionId.Talk;
             if(State.Dozing && LastPose.SleepBubble>.15 &&
                 (Model(p)-BubbleCenter).Length<=Thermal.BubbleRadius(LastPose)+3)return ActionId.Move;
             int k=Pet.Hit(Model(p));
@@ -86,7 +100,8 @@ namespace WeiWen
         {
             double dt=Math.Min(.13,Math.Max(.0001,now-LastTime));
             Time=LastTime=now;
-            if(Menu&&Cluster.Returned(now))Menu=false;
+            AdvanceCover(now);
+            if(Menu&&Cluster.Returned(now)){menu=false;Cluster.ResetFrame();}
             double age=Math.Max(0,now-State.Since);
             bool asleep=State.Phase==Phase.Sleeping;
             bool stirring=State.Phase==Phase.Stirring;
@@ -97,7 +112,9 @@ namespace WeiWen
             double gain=snap?1:1-Math.Exp(-dt*9.1);
             double Follow(double from,double to,double rate)=>Lerp(from,to,snap?1:1-Math.Exp(-dt*rate));
             awake=Follow(awake,target,asleep&&!Dragging?4.9:8.5);
-            heat=Lerp(heat,State.Heat+Effort*.11,gain);
+            bool reading=State.Phase==Phase.Reading && !State.Paused && !Dragging;
+            double doubt=reading && Puzzled?.42+.09*Math.Sin(now*2):0;
+            heat=Lerp(heat,Sat(State.Heat+Effort*.11+doubt*.25),gain);
             yaw=Lerp(yaw,facing,gain);
             // Local and demo questions can be published in the same tick as
             // Thinking. Start collecting warmth on the last breaths and hold
@@ -106,7 +123,7 @@ namespace WeiWen
             if(State.Phase==Phase.Reading&&!State.Paused)gather=Smooth(1-State.Remaining/2.45);
             if(State.Phase==Phase.Thinking || State.Phase==Phase.Responding && State.Reply==null)gather=1;
             if(State.Phase==Phase.Asking)gather=1-Smooth((age-1.05)/1.7);
-            focus=Lerp(focus,gather,snap?1:1-Math.Exp(-dt*(gather>focus?5.4:3.9)));
+            focus=Lerp(focus,Math.Max(gather,doubt),snap?1:1-Math.Exp(-dt*(gather>focus?5.4:3.9)));
             if(!Dragging)Effort*=Math.Exp(-dt*6);
             double wake=now-AwakenedAt;
             double blinkT=(now+1.35*Math.Sin(.42*now))%4.12;
@@ -123,7 +140,7 @@ namespace WeiWen
             // Demo and local questions can skip the Thinking frame entirely.
             double thought=State.Phase==Phase.Thinking || State.Phase==Phase.Responding && State.Reply==null?1:
                 State.Phase==Phase.Reading&&!State.Paused?Smooth(1-State.Remaining/1.65):0;
-            p.Thinking=Follow(LastPose.Thinking,thought,7);
+            p.Thinking=Follow(LastPose.Thinking,Math.Max(thought,doubt),7);
             p.Asking=Follow(LastPose.Asking,asking?1:0,6.5);
             p.Listening=Follow(LastPose.Listening,listening?1:0,9);
             p.Voice=Follow(LastPose.Voice,listening&&Air.MicOn?Sat(Air.Level):0,8);
@@ -133,6 +150,7 @@ namespace WeiWen
             p.Waiting=State.Question!=null;
             p.Energy=Effort;
             if(State.Phase==Phase.Dissolving && State.Acknowledged) p.Nodding=Motion.Nod(age);
+            if(reading && now>=RealizedAt && now-RealizedAt<1.5)p.Nodding=.72*Motion.Nod(now-RealizedAt);
             if(State.Reply?.Kind=="got")p.Nodding=Motion.Nod(age);
             if(State.Reply?.Kind=="rest")p.Blink=Math.Max(p.Blink,Smooth(age/.45)*Smooth((3.2-age)/.6));
             if(State.Active?.FollowUp==true && now<State.FollowUntil)
@@ -142,7 +160,7 @@ namespace WeiWen
             p.Nodding=Math.Max(p.Nodding,.2*p.Puff);
             Eyes.Update(ref p,State.Live?pointer:null,World(Pet.Rig.Head.XY),Scale,dt);
             LastPose=p;
-            Pet.Frame(p,dt);
+            Pet.Frame(p,dt,Menu);
             Air.Mouth=World(Pet.Nose);
             Air.UpdateBubbles(State,World(Pet.Rig.Bead.XY),Anchor,Work,now,
                 !Menu&&(Over==ActionId.Talk||Over==ActionId.Skip||Over==ActionId.Silent));
@@ -172,15 +190,20 @@ namespace WeiWen
             double age=Math.Max(0,Time-State.Since);
             bool showToast=Toast.Length>0 && Time<ShowUntil;
             Panel=Rect.Empty;
+            if(BubbleOpacity>0 && State.Question!=null && Air.View(State.Active)!=null)
+            {
+                d.PushOpacity(BubbleOpacity);
+                Panel=Air.DrawBubbles(d,State,tip,Scale);
+                d.Pop();
+                if(Menu || BubbleOpacity<.6)Air.Buttons.Clear();
+            }
+            Cluster.PaintLeaving(d,Time);
             if(Menu)
             {
                 Panel=Cluster.Home?Cluster.Around(Anchor,Work,Scale):Place(366,336);
                 Cluster.Paint(d,Panel,tip,State,Time,Over);
             }
-            else if(State.Question!=null && Air.View(State.Active)!=null)
-            {
-                Panel=Air.DrawBubbles(d,State,tip,Scale);
-            }
+            Cluster.PaintBanner(d,Time,Menu);
             double x=Math.Max(Work.Left+116,Math.Min(Anchor.X+Scale*Pet.Rig.Dynamics.Offset.X,Work.Right-116));
             double y=Anchor.Y+24;
             if(Pet.Rig.Moving)
@@ -196,9 +219,10 @@ namespace WeiWen
                     y=Math.Max(Work.Top+16,above);
                 }
             }
+            string message=null;
+            var dot=C("897BCE");
             if(State.Dozing)
             {
-                string message=null;
                 if(Dragging && Effort>=1) message="醒啦，松开我吧";
                 else if(Dragging && Pet.Rig.Dynamics.Crown && !Pet.Rig.Dynamics.Lifted) message="松手，我会弹回来";
                 else if(Dragging && Pet.Rig.Held>=0) message="松手，我会坐回来";
@@ -206,14 +230,14 @@ namespace WeiWen
                 else if(showToast) message=Toast;
                 else if(State.Phase==Phase.Stirring)message="唔…再用力摇一摇";
                 else if(BodyHover||AllowHint&&Time<9)message=BubbleArt.IsLimb(Over)?"拉拉手脚，松开回弹":"用力摇醒共读  ·  右键设置";
-                if(message!=null) Air.Pill(d,x,y,message,ActionId.Settings,C("897BCE"));
+
             }
-            else if(!Dragging && !Menu)
+            else if(!Dragging)
             {
                 string msg=State.Mode==Mode.Demo?"演示中":State.Mode==Mode.Cloud?"云端共读":"本机共读";
                 if(State.Sharing && Config.WholeDesktop) msg="全桌面 · "+msg;
                 Color color=State.Mode==Mode.Demo?C("AE75BB"):State.Mode==Mode.Cloud?C("D8664A"):C("309381");
-                if(showToast && !Menu)msg=Toast;
+                if(showToast)msg=Toast;
                 else if(State.Merging)msg="这两件事好像有联系…";
                 else if(ScreenStatus.Length>0 && State.Phase==Phase.Reading){msg=ScreenStatus;color=C("BB7B48");}
                 else if(State.Phase==Phase.Asking && Time-Born<7 && !Air.Orb.Focused)msg="悬停看问题";
@@ -223,8 +247,9 @@ namespace WeiWen
                 else if(BodyHover && State.Phase==Phase.Reading) msg="点我展开  ·  右键设置";
                 if(State.Mode==Mode.Cloud && msg.IndexOf("云端",StringComparison.Ordinal)<0)
                     msg=(Config.WholeDesktop?"全桌面云端 · ":"云端 · ")+msg;
-                Air.Pill(d,x,y,msg,ActionId.Open,color,true);
+                message=msg;dot=color;
             }
+            Air.Status(d,x,y,message,State.Dozing,dot,BubbleOpacity,!Menu);
         }
     }
 

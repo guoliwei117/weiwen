@@ -28,20 +28,21 @@ namespace WeiWen
             if(Environment.GetEnvironmentVariable("WEIWEN_PREVIEW")=="1")
             {
                 var gif=new GifBitmapEncoder();
-                for(int i=0;i<96;i++)
+                for(int i=0;i<260;i++)
                 {
-                    double t=2+i*.05;
-                    if(i==42)m.Reverse(t);
+                    double t=2+i*.02;
+                    if(i==218)m.Reverse(t);
 
 
 
 
                     a.Update(t);
-                    var frame=Render.Paint(480,630,.8,d=>{
-                        d.DrawRectangle(B("172430"),null,a.Work);a.Paint(d);
+                    var frame=Render.Paint(400,390,1,d=>{
+                        d.PushTransform(new TranslateTransform(-55,-240));
+                        d.DrawRectangle(B("172430"),null,a.Work);a.Paint(d);d.Pop();
                     });
                     var meta=new BitmapMetadata("gif");
-                    meta.SetQuery("/grctlext/Delay",(ushort)(i==95?130:5));
+                    meta.SetQuery("/grctlext/Delay",(ushort)(i==259?35:2));
                     gif.Frames.Add(BitmapFrame.Create(frame,null,meta,null));
                 }
                 using(var file=File.Create("build/menu.gif"))gif.Save(file);
@@ -49,9 +50,9 @@ namespace WeiWen
             }
             Save("bud",2.27);
             Check(m.Hit(a.Panel.TopLeft+new Vector(231,19))==ActionId.None,"Buds do not accept premature clicks");
-            Save("rise",2.62);
-            Save("settling",2.98);
-            Save("home",3.5);
+            Save("rise",2.39);
+            Save("settling",2.63);
+            Save("home",2.75);
             var ring=a.Panel.TopLeft;
             Check(m.Hit(ring+new Vector(231,19))==ActionId.Fresh&&m.Hit(ring+new Vector(49,27))==ActionId.Settings&&
                 m.Hit(ring+new Vector(0,92))==ActionId.Stop&&m.Hit(ring+new Vector(1,168))==ActionId.EndStudy&&
@@ -105,6 +106,31 @@ namespace WeiWen
             Check(demo.State.Mode==Mode.Demo&&demo.State.Bubbles.Count==0,"Demo waits before the first sample");
             now=6.6;demo.Tick();
             Check(demo.State.Bubbles.Count==1,"Demo presents the built-in question");
+            var art=demo.Art;
+            void Step(double dt)
+            {
+                now+=dt;demo.Tick();
+                Render.Paint(1000,804,1,art.Paint);
+            }
+            Step(1.5);
+            var original=art.Air.Orb;
+            demo.ApplyAction(ActionId.Open);Step(.125);
+            Check(Math.Abs(art.BubbleOpacity-.5)<.001 && art.Air.Buttons.Count==0 &&
+                art.At(original.Position)!=ActionId.Talk,"Half-faded questions ignore input while opening");
+            demo.ApplyAction(ActionId.Open);Step(.05);
+            Check(art.BubbleOpacity>.5&&art.BubbleOpacity<1,"Early reversal fades back from the current opacity");
+            demo.ApplyAction(ActionId.Open);Step(.04);
+            Check(art.BubbleOpacity>.5&&art.BubbleOpacity<.8,"Repeated clicks preserve partial visibility");
+            Step(.9);demo.ApplyAction(ActionId.History);Step(.08);
+            Check(art.BubbleOpacity==0&&art.Cluster.Hit(art.Panel.TopLeft+new Vector(136,0))==ActionId.None,
+                "Navigation retains cover and disables departing controls");
+            Step(.9);demo.ApplyAction(ActionId.Open);
+            while(art.Cluster.ProgressAt(now)>.2)Step(.04);
+            Check(art.BubbleOpacity>0&&art.BubbleOpacity<1,"Questions fade back before the last menu item returns");
+            Step(.32);
+            Check(!art.Menu && art.BubbleOpacity==1 && art.Air.Orb==original,"Closing preserves the original question");
+            demo.ApplyAction(ActionId.Open);Step(.9);art.Menu=false;Step(.12);
+            Check(art.BubbleOpacity>0&&art.BubbleOpacity<1,"Direct dismissal also eases back");
             demo.ApplyAction(ActionId.Open);demo.ApplyAction(ActionId.Follow);
             Check(demo.State.Mode==Mode.Local&&demo.State.Bubbles.Count==0,"Live lesson excludes demo questions");
             var flip=new BuddyWindow(true,new Preferences(),null,()=>0,()=>now,new OpenAiReader());
@@ -117,12 +143,12 @@ namespace WeiWen
             Check(cluster.Hit(here)==ActionId.History,"Menu open before reversing");
             flip.ApplyAction(ActionId.Open);
             Check(flip.Art.Menu&&cluster.Closing&&cluster.Hit(here)==ActionId.None,"Retracting menu remains drawn but ignores actions");
-            now+=.49;flip.Tick();
+            now+=.26;flip.Tick();
             double progress=cluster.ProgressAt(now);
             flip.ApplyAction(ActionId.Open);
-            Check(progress>.8&&progress<.9&&Math.Abs(cluster.ProgressAt(now)-progress)<.0001&&!cluster.Closing,"Midair reopen keeps the same position");
+            Check(progress>.47&&progress<.49&&Math.Abs(cluster.ProgressAt(now)-progress)<.0001&&!cluster.Closing,"Midair reopen keeps the same position");
             now+=.15;flip.Tick();flip.ApplyAction(ActionId.Open);
-            now+=.72;flip.Tick();
+            now+=.51;flip.Tick();
             Check(flip.Art.Menu&&flip.State.Held,"Reading held while bubbles return");
             now+=.35;flip.Tick();flip.Tick();
             Check(!flip.Art.Menu&&!flip.State.Held,"Reading released after last bubble returns");

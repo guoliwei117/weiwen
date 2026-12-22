@@ -49,6 +49,22 @@ namespace WeiWen
                     Save(panel,"model-selected");
                     if(!box.Text.Equals("gpt-6.3-astra")||!panel.ModelHint.Contains("6.3 Astra"))throw new Exception("Incorrect label after selection: "+panel.ModelHint);
                     Console.WriteLine("PASS  Editable field and hint update on selection");
+                    var settings=new SettingsWindow(new Preferences{Source=Mode.Local},new Point(520,520));
+                    settings.ShowActivated=false;
+                    settings.Show();
+                    var boxRoot=(FrameworkElement)settings.Content;
+                    if(boxRoot.Opacity>=1)throw new Exception("Settings skipped entrance");
+                    await Task.Delay(340);
+                    if(boxRoot.Opacity<.99)throw new Exception("Settings did not settle");
+                    settings.Panel.ApiButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    await Task.Delay(280);
+                    if(!settings.Panel.DialogueBox.IsVisible||settings.Panel.DialogueBox.ActualHeight<1)
+                        throw new Exception("Cloud controls did not expand");
+                    settings.Close();
+                    if(!settings.IsVisible)throw new Exception("Settings skipped exit");
+                    await Task.Delay(300);
+                    if(settings.IsVisible)throw new Exception("Settings did not finish closing");
+                    Console.WriteLine("PASS  Settings entrance, cloud controls and deferred close");
                     passed=true;
                 }
                 catch(Exception e){Console.WriteLine(e.Message);}

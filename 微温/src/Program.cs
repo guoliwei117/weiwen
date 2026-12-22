@@ -10,7 +10,7 @@ using Tray=System.Windows.Forms;
 [assembly: AssemblyTitle("微温")]
 [assembly: AssemblyProduct("微温 · 学习搭子")]
 [assembly: AssemblyDescription("会发热、冒泡、问问题的桌面小同学")]
-[assembly: AssemblyVersion("2.8.3.0")]
+[assembly: AssemblyVersion("2.9.1.0")]
 // build.ps1 calls csc directly. Without this attribute the CLR selects legacy TLS defaults.
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
@@ -50,6 +50,29 @@ namespace WeiWen
             {
                 trayArt=System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
                 trayMenu=new Tray.ContextMenuStrip();
+                var fade=new Tray.Timer{Interval=15};
+                var elapsed=new System.Diagnostics.Stopwatch();
+                bool dismiss=false;
+                double from=0;
+                trayMenu.Opening+=(s,e)=>{
+                    dismiss=false;from=trayMenu.Opacity=0;
+                    elapsed.Restart();fade.Start();
+                };
+                trayMenu.Closing+=(s,e)=>{
+                    if(shuttingDown||trayMenu.Opacity<=.01)return;
+                    e.Cancel=true;
+                    if(dismiss)return;
+                    dismiss=true;from=trayMenu.Opacity;
+                    elapsed.Restart();fade.Start();
+                };
+                fade.Tick+=(s,e)=>{
+                    double u=Ink.Smooth(elapsed.Elapsed.TotalMilliseconds/(dismiss?115:155));
+                    trayMenu.Opacity=from+((dismiss?0:1)-from)*u;
+                    if(u<1)return;
+                    fade.Stop();
+                    if(dismiss)trayMenu.Close();
+                };
+                trayMenu.Disposed+=(s,e)=>fade.Dispose();
                 trayMenu.Items.Add("叫回微温",null,(s,e)=>Recall());
                 trayMenu.Items.Add("设置",null,(s,e)=>OpenSettings());
                 trayMenu.Items.Add("让它休眠",null,(s,e)=>SleepNow());

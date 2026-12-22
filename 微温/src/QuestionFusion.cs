@@ -34,7 +34,7 @@ namespace WeiWen
                 x.Question.Kind==Kind.Cause);
             if(a==null)return;
             var joined=illusion
-                ?new Question(Kind.Cause,"明明能选对答案，为什么讲给别人听时还是会卡住呀？")
+                ?new Question(Kind.Cause,"我都能选对答案了，怎么一讲给你听就卡住了？")
                 :new Question(Kind.WhatIf,"两盆花的温度也不同，还能用对照组看出光照的影响吗？");
             state.Propose(a,b,joined,b.Topic,now);
         }
@@ -46,13 +46,13 @@ namespace WeiWen
             if(a==b)return null;
             if(a>b)return SameTopic(b,a,term);
             if(term=="解释深度错觉" && a==Kind.Cause && b==Kind.WhatIf)
-                return new Question(Kind.Cause,"明明能选对答案，为什么讲给别人听时还是会卡住呀？");
+                return new Question(Kind.Cause,"我都能选对答案了，怎么一讲给你听就卡住了？");
             string name="「"+term+"」";
-            if(a==Kind.Retell && b==Kind.Cause)return new Question(b,"能用自己的话讲讲，"+name+"为什么会起作用吗？");
+            if(a==Kind.Retell && b==Kind.Cause)return new Question(Kind.Retell,"我只记住了"+name+"这个名字，它在这一步做了什么？");
             if(a==Kind.Retell && b==Kind.WhatIf)return new Question(b,"换掉哪个条件，刚才对"+name+"的解释就不成立了呀？");
             if(a==Kind.Retell)return new Question(b,"你能用身边的一个例子，讲清楚什么是"+name+"吗？");
             if(a==Kind.Cause && b==Kind.WhatIf)return new Question(b,"要让"+name+"的结果改变，得改动其中哪一步呀？");
-            if(a==Kind.Cause)return new Question(b,"能举个身边的例子，让我听懂"+name+"为什么会发生吗？");
+            if(a==Kind.Cause)return new Question(b,"我想看看"+name+"是怎么发生的，身边有这样的事吗？");
             return new Question(Kind.WhatIf,"能举个例子，讲讲换掉什么条件会改变"+name+"的结果吗？");
         }
         public static void Local(Session state,Lesson lesson,string current,double now)
@@ -95,7 +95,7 @@ namespace WeiWen
             return string.Join("\n",items.Select(x=>x.Id+" "+x.Question.Text));
         }
         static readonly Regex Filler=new Regex(@"为什么|怎么|什么|能不能|能用|讲讲|告诉我|刚才|例子|这个|那个|如果|一个|可以|还是|时候|换个|明明|会不会|怎样|知道|情况|条件|结果|问题|一下|解释一下|不一样|哪里|影响|试试|这样|这里|那里|没有|同学|我们|发生|背后|怎样|需要|有点|给我|不同|时候");
-        static bool Linked(string source,string text)
+        internal static bool Linked(string source,string text)
         {
             foreach(Match word in Regex.Matches(Filler.Replace(source," "),@"[\u4e00-\u9fff]{2,}|[a-zA-Z]{3,}"))
             {
@@ -116,7 +116,7 @@ namespace WeiWen
             var a=Find(m.First);var b=Find(m.Second);
             if(a==null || b==null || a==b)return false;
             string context=study.Topic+" "+study.Summary,combined=m.Question.Text;
-            if(!Linked(context,combined) || !Linked(a.Question.Text,combined) || !Linked(b.Question.Text,combined))return false;
+            if(Prompts.Quality(m.Question,context)==0 || !Linked(context,combined) || !Linked(a.Question.Text,combined) || !Linked(b.Question.Text,combined))return false;
             return state.Propose(a,b,m.Question,study.Topic,now);
         }
     }

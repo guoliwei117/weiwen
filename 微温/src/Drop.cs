@@ -80,13 +80,41 @@ internal sealed class Drop {
 internal sealed partial class Thermal {
     static readonly string[,] dyes={{"E0E9FF","9DB8F4","E6A3BA","B087CB"},{"FFDFBE","FF9A83","FFA35E","BF759E"},{"F2DCFF","B49BE9","FF9A95","997CC9"},{"DEEEE9","90CECE","FFBF87","909CD5"}};
     bool cached;
-    double sampledAt=double.NegativeInfinity;
+    // Interpolate premultiplied pixels in two pairs of channels.
+    static int Between(int a,int b,int f){
+        const uint mask=0x00ff00ff;
+        uint x=(uint)a,y=(uint)b,k=(uint)f;
+        uint rb=((x&mask)*(256-k)+(y&mask)*k)>>8;
+        uint ag=((x>>8&mask)*(256-k)+(y>>8&mask)*k);
+        return (int)((rb&mask)|(ag&~mask));
+    }
+    // Reuse the shaded, diffused surface at rest. Each row and column
+    // moves by a fractional pixel, with the same waves as the dragged rim.
+    void Breathe(double time,int tone,double rx,double ry){
+        double flow=time*1.12+tone*.95;
+        double tilt=.052*Math.Sin(time*1.82+tone),curl=.085*Math.Cos(.78*flow+.8);
+        double bow=.09*Math.Sin(1.43*time+.6+tone),wave=.04*Math.Sin(flow);
+        for(int pass=0;pass<2;pass++){
+            bool row=pass==0;
+            var src=row?pixels:temp;
+            var dst=row?temp:soft;
+            int step=row?1:edge;
+            for(int i=0;i<edge;i++){
+                double q=(i-edge*.5)/(row?ry:rx);
+                double offset=row?rx*(tilt*q+curl*(q*q-.31)):ry*(bow*(q*q-.37)+wave*q);
+                int n=(int)Math.Floor(offset),f=(int)((offset-n)*256);
+                int start=Math.Max(0,-n),end=Math.Min(edge,edge-1-n);
+                int origin=row?i*edge:i;
+                for(int j=origin+start*step,last=origin+end*step;j<last;j+=step){
+                    int p=j+n*step;
+                    dst[j]=Between(src[p],src[p+step],f);
+                }
+            }
+        }
+    }
     public void PaintDrop(DrawingContext d,V[] rim,Point center,Vector shift,double scale,double w,double h,int tone,double time,bool rest){
         bool breathing=w<100&&h>=65;
-        if(!cached||!rest||(breathing&&Math.Abs(time-sampledAt)>=.04)){
-        sampledAt=time;
-        double flow=time*1.12+tone*.95;
-        double wave=Math.Sin(flow),curl=Math.Cos(.78*flow+.8);
+        if(!cached||!rest){
         var points=new Point[96];
         double z=1.28;
 
@@ -97,13 +125,6 @@ internal sealed partial class Thermal {
                 double t=j/6.0;
                 var q=(a+b)*(.5*(1-t)*(1-t))+b*(2*t*(1-t))+(b+c)*(.5*t*t);
                 var local=(q.XY-new Point())-shift;
-                if(breathing){
-                    // Move the rim, leaving the caption anchored to the center of mass.
-                    double u=local.X/(w*.5),v=local.Y/(h*.5);
-                    double dx=.052*Math.Sin(time*1.82+tone)*v+.085*curl*(v*v-.31);
-                    double dy=.09*Math.Sin(1.43*time+.6+tone)*(u*u-.37)+.04*wave*u;
-                    local+=new Vector(-dx*w*.5,-dy*h*.5);
-                }
                 points[i*6+j]=mid+local*z;
             }
         }
@@ -126,15 +147,22 @@ internal sealed partial class Thermal {
                 double fx=(xx-left)/(right-left)*2-1;
                 double r=fx*fx*Math.Max(0,1-fy*fy)+fy*fy;
                 var ink=Mix(light,side,.18+.57*r+.2*fx);
-                ink=Mix(ink,warm,.84*E(Sq((fx-.33)*1.52)+Sq((fy-.24)*1.6)));
+                ink=Mix(ink,warm,(breathing?.31:.84)*E(Sq((fx-.33)*1.52)+Sq((fy-.24)*1.6)));
                 ink=Mix(ink,bottom,SS((fy+.18)*.91)*.76);
                 ink=Mix(ink,Cream,.33*E(Sq((fx+.48)*2)+Sq((fy+.42)*2)));
                 pixels[y*edge+xx]=unchecked((int)0xff000000)|ink.R<<16|ink.G<<8|ink.B;
             }
         }
         Powder(Pose.At(time,0,1));
-        bitmap.WritePixels(new Int32Rect(0,0,edge,edge),pixels,edge*4,0);
+        if(!breathing)bitmap.WritePixels(new Int32Rect(0,0,edge,edge),pixels,edge*4,0);
         cached=rest;
+        }
+        if(breathing){
+            Array.Clear(temp,0,temp.Length);
+            Array.Clear(soft,0,soft.Length);
+            Breathe(time,tone,w*.64,h*.64);
+            MenuHeat(time,w*.64,h*.64);
+            bitmap.WritePixels(new Int32Rect(0,0,edge,edge),soft,edge*4,0);
         }
         double sideLength=edge/1.28*scale;
         d.DrawImage(bitmap,new Rect(center.X-sideLength*.5,center.Y-sideLength*.5,sideLength,sideLength));

@@ -29,6 +29,8 @@ namespace WeiWen
                 }
             }
             SurfaceMap small,wide,pair;
+            readonly int smallSize;
+            public QuestionDrop(int smallSize=144){this.smallSize=smallSize;}
             static readonly Color[] Shadow={C("9686DA"),C("C581C5"),C("7977D7"),C("739FD9")};
             static readonly Color[] Light={C("93E9F1"),C("FFCF84"),C("F5B1E3"),C("B4F1C2")};
             static readonly Color[] Base={C("89BCF6"),C("FF9689"),C("B198F6"),C("65D4BC")};
@@ -41,7 +43,7 @@ namespace WeiWen
                 bool joining=other>=0;
                 var map=joining ? (pair??(pair=new SurfaceMap(288,224))) :
                     wideMix>.15 ? (wide??(wide=new SurfaceMap(480,276))) :
-                    (small??(small=bud?new SurfaceMap(40,40):new SurfaceMap(144,144)));
+                    (small??(small=bud?new SurfaceMap(40,40):new SurfaceMap(smallSize,smallSize)));
                 double marginX=Lerp(.47,.17,wideMix),marginY=Lerp(.47,.26,wideMix);
                 double padX=Math.Max(5,marginX*rx),padY=Math.Max(5,marginY*ry);
                 var box=new Rect(center.X-rx-padX,center.Y-ry-padY,2*(rx+padX),2*(ry+padY));

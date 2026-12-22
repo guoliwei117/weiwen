@@ -55,7 +55,7 @@ namespace WeiWen
                 .Where(x=>x.Score>0).OrderByDescending(x=>x.Score).Take(2).ToArray();
             if(matches.Length==0 || matches.Length>1 && matches[0].Score-matches[1].Score<3)return 0;
             var match=matches[0].Item;
-            saved.Remove(match);entry=match.Record;
+            saved.Remove(match);entry=match.Record;learned=entry?.Learned??"";
             lastEvidence=null;lesson=match.Notes;completed=match.Completed;confirmed=match.Confirmed;
             State.RestoreTurn(match.Turn,match.Next);
             if(State.Phase==Phase.Reading)

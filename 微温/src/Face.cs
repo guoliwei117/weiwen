@@ -109,7 +109,7 @@ namespace WeiWen
             return c;
         }
 
-        public void Frame(Pose p, double dt)
+        public void Frame(Pose p, double dt,bool menu=false)
         {
             Rig.Update(p,dt);
             Orient(p); PrepareHeat(p); Shape(); Crop();
@@ -120,7 +120,7 @@ namespace WeiWen
             double shadowX=Rig.Pelvis.X-3;
             bool carried=Rig.Dynamics.Active;
             Array.Clear(pixels,0,pixels.Length);
-            for(int j=y1;j<=y2;j++)
+            void ShadeRow(int j)
             {
                 double y=(j+.5)*spacing+Top,dy=y-head.Y;
                 double floor=E(Sq((y-144)/7.9)), tight=E(Sq((y-144)/2.94));
@@ -163,6 +163,12 @@ namespace WeiWen
                     ids[k]=(sbyte)id;
                 }
             }
+            // The pose is fixed while shading. Workers write disjoint rows,
+            // then the UI thread diffuses the image and updates the WPF bitmap.
+            if(menu&&Environment.ProcessorCount>=4)
+                System.Threading.Tasks.Parallel.For(y1,y2+1,
+                    new System.Threading.Tasks.ParallelOptions{MaxDegreeOfParallelism=4},ShadeRow);
+            else for(int j=y1;j<=y2;j++)ShadeRow(j);
             if(p.SleepBubble>0)RenderSleepBubble(p);
             Powder(p);
             bitmap.WritePixels(new Int32Rect(0,0,edge,edge),pixels,edge*4,0);

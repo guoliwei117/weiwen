@@ -19,7 +19,7 @@ namespace WeiWen
         double opened,last;
         public bool Closing {get;private set;}
         // Traverse the same staggered timeline in either direction, including mid-flight turns.
-        const double Pause=.075, Stagger=.085, Flight=.95;
+        const double Pause=.012, Stagger=.052, Flight=.52;
         double Duration=>Home?Pause+4*Stagger+Flight:.5+.035*Math.Max(0,drawCount-1);
         int drawCount;
         internal double ProgressAt(double time)=>Math.Max(0,Math.Min(Duration,Closing?opened-time:time-opened));
@@ -33,6 +33,7 @@ namespace WeiWen
         public bool Returned(double time)=>Closing&&time>=opened;
         sealed class Puff
         {
+            public Drop Shape;
             public ActionId Id;
             public Point Center;
             public Vector Radius;
@@ -92,8 +93,47 @@ namespace WeiWen
             }
             return ActionId.None;
         }
+        List<Puff> frame,leaving;
+        bool frameHome,leavingHome;
+        double leftAt;
+        internal bool Leaving(double time)=>leaving!=null && time-leftAt<.19;
+        public void ResetFrame(){frame=null;visible.Clear();}
+        public void ShiftLeaving(Vector delta)
+        {
+            if(leaving==null)return;
+            foreach(var p in leaving)p.Center+=delta;
+            leavingTip+=delta;bannerCenter+=delta;
+        }
+        readonly Crossfade<string> banner=new Crossfade<string>();
+        Point bannerCenter;
+        public void PaintBanner(DrawingContext d,double time,bool open)
+        {
+            var message=Notice!=""?Notice:Warning;
+            banner.Paint(d,time,!open||Closing||message==""?null:message,(text,active)=>{
+                var c=bannerCenter;
+                d.DrawImage(Mist.Field(1,true),new Rect(c.X-170,c.Y-32,340,64));
+                Center(d,text,c.X,c.Y,14,Text,false,Desktop.Dpi);
+            });
+        }
+        public void Leave(double time)
+        {
+            visible.Clear();
+            if(frame==null)return;
+            leaving=frame;leavingTip=frameTip;leavingHome=frameHome;leftAt=time;frame=null;
+        }
+        public void PaintLeaving(DrawingContext d,double time)
+        {
+            if(leaving==null)return;
+            double alpha=1-Smooth((time-leftAt)/.19);
+            if(alpha<=0){leaving=null;return;}
+            d.PushOpacity(alpha);
+            DrawItems(d,leaving,leavingHome,false,time,leavingTip);
+            d.Pop();
+        }
+        Point frameTip,leavingTip;
         void Rise(double time)
         {
+            Leave(time);
             Closing=false;drawCount=0;last=opened=time;visible.Clear();emphasis.Clear();hover=ActionId.None;held=spring=ActionId.None;velocity=pull=new Vector();
         }
         public void Open(double time){view=View.Home;Notice="";Selected=null;Rise(time);}
@@ -167,7 +207,7 @@ namespace WeiWen
                 var hot=1+.098*amt;
                 var sizeX=w*.5*grow*hot*(1+Math.Abs(offset.X)*.002-Math.Abs(offset.Y)*.001);
                 var sizeY=h*.5*grow*hot*(1+Math.Abs(offset.Y)*.003-Math.Abs(offset.X)*.001);
-                visible.Add(new Puff{Id=id,U=u,Center=pos+shift,Shift=shift,Scale=grow*hot,Radius=new Vector(sizeX,sizeY),Tone=tone,Label=label,Size=size*grow*hot,Hint=hint});
+                visible.Add(new Puff{Shape=drop,Id=id,U=u,Center=pos+shift,Shift=shift,Scale=grow*hot,Radius=new Vector(sizeX,sizeY),Tone=tone,Label=label,Size=size*grow*hot,Hint=hint});
             }
             void Pages(int index,int total)
             {
@@ -176,16 +216,16 @@ namespace WeiWen
             }
             if(view==View.Home)
             {
-                void Orb(ActionId id,double x,double y,double sideX,int color,string title)
+                void Orb(ActionId id,double x,double y,double sideX,string title)
                 {
                     if(sideArc){x=sideX;y=visible.Count*78;}
-                    Add(id,(mirror?231-x:x)-183,y,89,68,color,title,14.5);
+                    Add(id,(mirror?231-x:x)-183,y,89,68,3,title,14.5);
                 }
-                Orb(ActionId.Fresh,231,19,48,1,"开始新学习");
-                Orb(ActionId.History,136,0,11,2,"一起学过的");
-                Orb(ActionId.Settings,49,27,0,3,"设置");
-                Orb(ActionId.Stop,0,92,11,0,"休眠");
-                Orb(ActionId.EndStudy,1,168,48,1,"结束学习");
+                Orb(ActionId.Fresh,231,19,48,"开始新学习");
+                Orb(ActionId.History,136,0,11,"一起学过的");
+                Orb(ActionId.Settings,49,27,0,"设置");
+                Orb(ActionId.Stop,0,92,11,"休眠");
+                Orb(ActionId.EndStudy,1,168,48,"结束学习");
             }
             else if(view==View.History)
             {
@@ -222,18 +262,22 @@ namespace WeiWen
             drawCount=visible.Count;
             var ordered=visible.OrderBy(p=>p.Id==spring&&pull.Length>1?2:p.Id==over?1:0).ToList();
             visible.Clear();
+            frame=ordered;frameHome=Home;frameTip=tip;
+            DrawItems(d,ordered,Home,true,time,tip);
+            if(Notice!=""||Warning!="")bannerCenter=Home?new Point(box.X+115,box.Y+120):origin+new Vector(0,281);
+        }
+        void DrawItems(DrawingContext d,List<Puff> ordered,bool home,bool interactive,double time,Point tip)
+        {
             foreach(var p in ordered)
             {
                 if(p.Size<1)continue;
                 var c=p.Center;
-                bool detail=view==View.Detail&&p.Id==ActionId.Close;
-
-
-                if(Home&&p.U<=0)continue;
-                double body=Home?Smooth((p.U-.56)/.36):1;
-                if(body<1)
+                bool detail=p.Id==ActionId.Close;
+                if(home&&p.U<=0)continue;
+                double body=home?Smooth((p.U-.56)/.36):Smooth(p.U/.22);
+                if(home&&body<1)
                 {
-                    if(!buds.TryGetValue(p.Id,out var bud))buds[p.Id]=bud=new Thermal.QuestionDrop();
+                    if(!buds.TryGetValue(p.Id,out var bud))buds[p.Id]=bud=new Thermal.QuestionDrop(96);
                     double neck=1-Smooth((p.U-.19)/.18);
                     double recoil=Math.Max(0,p.U-.31);
                     double bounce=Math.Sin(recoil*16)*Math.Exp(-4.8*recoil);
@@ -245,12 +289,14 @@ namespace WeiWen
                 if(body>0)
                 {
                     d.PushOpacity(body);
-                    mesh[p.Id].Draw(d,c,p.Shift,p.Scale,p.Tone,time);
+                    // Offset the currents without changing the palette or hover order.
+                    double flowTime=home?time+1.37*(int)p.Id:time;
+                    p.Shape.Draw(d,c,p.Shift,p.Scale,p.Tone,flowTime);
                     d.Pop();
                 }
-                double caption=Smooth((p.U-(Home?.69:.48))/(Home?.24:.34));
+                double caption=Smooth((p.U-(home?.69:.48))/(home?.24:.34));
                 if(caption<=0)continue;
-                if(caption>.65)visible.Add(p);
+                if(interactive&&caption>.65)visible.Add(p);
                 d.PushOpacity(caption);
                 double y=c.Y-(detail?74:p.Hint==""?0:10);
                 Center(d,p.Label,c.X,y,p.Size,Text,false,Desktop.Dpi);
@@ -261,12 +307,6 @@ namespace WeiWen
                         Center(d,lines[j],c.X,y+(detail?33+j*20:23),detail?15:12,Text,false,Desktop.Dpi);
                 }
                 d.Pop();
-            }
-            if(!Closing&&(Notice!=""||Warning!=""))
-            {
-                var c=Home?new Point(box.X+115,box.Y+120):origin+new Vector(0,281);
-                d.DrawImage(Mist.Field(1,true),new Rect(c.X-170,c.Y-32,340,64));
-                Center(d,Notice!=""?Notice:Warning,c.X,c.Y,14,Text,false,Desktop.Dpi);
             }
         }
     }
