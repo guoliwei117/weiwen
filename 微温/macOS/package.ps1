@@ -6,6 +6,8 @@ $opts=@('-p:DisableTransitiveFrameworkReferenceDownloads=true')
 if($Feed){$opts+=@('-s',$Feed)}
 & $Dotnet restore @opts
 if($LASTEXITCODE){throw 'Restore failed'}
+$version=([xml](Get-Content -Raw Weiwen.csproj)).Project.PropertyGroup.Version
+if(!$version -or !(Select-String -Path Info.plist -SimpleMatch "<key>CFBundleShortVersionString</key><string>$version</string>")){throw 'Version mismatch between Info.plist and Weiwen.csproj'}
 foreach($rid in 'osx-arm64','osx-x64'){
     $app=Join-Path $Output "$rid/微温.app"
     if(Test-Path $app){throw "Use a fresh output directory: $app"}
@@ -22,7 +24,7 @@ foreach($rid in 'osx-arm64','osx-x64'){
         & $Signer sign $app
     }
     if($LASTEXITCODE){throw 'Signing failed'}
-    $zip=Join-Path $Output "Weiwen-2.8.3-$rid.zip"
+    $zip=Join-Path $Output "Weiwen-$version-$rid.zip"
     if($IsMacOS){ & /usr/bin/ditto -c -k --keepParent $app $zip }
     else{
         # Preserve the Unix executable mode when a Windows host writes the Mac archive.

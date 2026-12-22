@@ -1,6 +1,8 @@
-# 微温 2.8.3 · macOS 本机测试版
+# 微温 2.9.1 · macOS 本机测试版
 
-首次移植，适用于 macOS 14 或更新版本。未在 Mac 真机验证。保留 Windows 版独立运行。
+适用于 macOS 14 或更新版本。本版更新了气泡和菜单的过渡动效，设置窗口也会渐显、渐隐。界面优先使用阿里巴巴普惠体 3.0，未安装时使用系统字体。安装包已在 Windows 上交叉构建，尚未在 Mac 真机验证。
+
+[下载 Apple 芯片版](../Mac-2.9.1/Weiwen-2.9.1-osx-arm64.zip?raw=true) · [下载 Intel 版](../Mac-2.9.1/Weiwen-2.9.1-osx-x64.zip?raw=true) · [查看 SHA-256 校验值](../Mac-2.9.1/SHA256SUMS.txt)
 
 ## 安装和体验
 
@@ -19,6 +21,6 @@
 
 ## 构建
 
-从微温项目的 macOS 子目录，用 PowerShell 7 和 .NET 10 SDK 运行 `./package.ps1`。保留同级 src、fonts、licenses。脚本将可复用源码转换到 obj/shared，不修改 Windows 文件。输出到 ../build/Mac，重复构建时可用 -Output 指定空目录。macOS 使用系统 codesign，Windows 交叉构建需要 rcodesign。验证脚本需 Node.js，运行 `node verify.cjs "微温.app/Contents" arm64` 或将 arm64 替换成 x64。
+从微温项目的 macOS 子目录，用 PowerShell 7 和 .NET 10 SDK 运行 `./package.ps1`。保留同级 src 和 licenses。脚本将可复用源码转换到 obj/shared，不修改 Windows 文件。输出到 ../build/Mac，重复构建时可用 -Output 指定空目录。macOS 使用系统 codesign，Windows 交叉构建需要 rcodesign。验证脚本需 Node.js，运行 `node verify.cjs "微温.app/Contents" arm64` 或将 arm64 替换成 x64。
 
 自测可先运行 `./share.ps1`，再运行 `dotnet run -- --self-test`。自测仅使用模拟内容。跨平台自测及包结构检查不代替 macOS 真机启动、权限和系统签名验证。

@@ -4,7 +4,7 @@
 
 微温是一个住在桌面角落的学习搭子。你看带字幕的视频、读文章或翻课件时，它会跟着读。等到一个适合停下来的时刻，它从头顶冒出一个问题，邀请你用自己的话解释刚学到的内容。
 
-[下载 Windows 版 2.9.1](微温/微温.exe?raw=true) · [Windows 使用说明](微温/使用说明.md) · [macOS 测试版](微温/macOS/README.md)
+[下载 Windows 版 2.9.1](微温/微温.exe?raw=true) · [Windows 使用说明](微温/使用说明.md) · [Mac · Apple 芯片](微温/Mac-2.9.1/Weiwen-2.9.1-osx-arm64.zip?raw=true) · [Mac · Intel](微温/Mac-2.9.1/Weiwen-2.9.1-osx-x64.zip?raw=true)
 
 ![微温从头顶冒出问题，鼠标悬停展开文字，按住气泡讲解后气泡散开](微温/preview/weiwen-question.gif)
 
@@ -46,15 +46,22 @@ Windows 版默认在本机识字和检测音量。想让微温复述你的解释
 
 Windows 学习记录可能包含屏幕识别文字。记录使用当前用户的凭据加密，保存在 `%LOCALAPPDATA%\WeiWen\sessions.bin`，不含截图或录音。回答转写默认不保存，可在「一起学过的」顶部开启。
 
-## macOS 14 及以上 · 2.8.3 测试版
+## macOS 14 及以上 · 2.9.1 测试版
 
-按「关于本机」显示的芯片下载 [Apple 芯片版](微温/Mac-2.8.3/Weiwen-2.8.3-osx-arm64.zip?raw=true) 或 [Intel 版](微温/Mac-2.8.3/Weiwen-2.8.3-osx-x64.zip?raw=true)。解压后将「微温.app」拖入「应用程序」。右键点微温，选择「试一题」可体验内置演示。
+在苹果菜单中打开「关于本机」，根据芯片或处理器选择安装包。
+
+| 你的 Mac | 下载 |
+| --- | --- |
+| Apple 芯片（M 系列） | [微温 2.9.1 · ARM64](微温/Mac-2.9.1/Weiwen-2.9.1-osx-arm64.zip?raw=true) |
+| Intel 处理器 | [微温 2.9.1 · x64](微温/Mac-2.9.1/Weiwen-2.9.1-osx-x64.zip?raw=true) |
+
+[查看 SHA-256 校验值](微温/Mac-2.9.1/SHA256SUMS.txt)。在 Mac 上解压后将「微温.app」拖入「应用程序」。右键点微温，选择「试一题」可体验内置演示。
 
 现有安装包仅支持本地提问，暂不支持语音转写、语义回应和 Windows 记录导入。安装包使用临时签名，未经 Apple 公证和 Mac 真机验证，系统可能拦截启动。详见 [Mac 使用说明和构建方法](微温/macOS/README.md)。
 
 ## 界面字体
 
-Windows 版和当前 macOS 源码优先使用 **阿里巴巴普惠体 3.0**。想让界面与动图一致，可以从[阿里巴巴字体官网](https://www.alibabafonts.com/)安装常规和粗体字重，再重新打开微温。程序不附带字体文件，未安装时会使用系统字体。
+Windows 版和 macOS 版优先使用 **阿里巴巴普惠体 3.0**。想让界面与动图一致，可以从[阿里巴巴字体官网](https://www.alibabafonts.com/)安装常规和粗体字重，再重新打开微温。程序不附带字体文件，未安装时会使用系统字体。
 
 ## 从源码构建
 
